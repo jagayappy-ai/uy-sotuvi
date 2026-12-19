@@ -1,0 +1,16 @@
+.shell { min-height: 100vh; display: flex; flex-direction: column; }
+.notice { background: var(--ink); color: var(--bg); font-size: 12px; padding: 4px 16px; text-align: center; }
+.header { border-bottom: 1px solid var(--ink); background: var(--paper); }
+.headInner { max-width: 1240px; margin: 0 auto; padding: 10px 16px; display: flex; flex-wrap: wrap; gap: 8px 20px; align-items: center; }
+.brand { display: grid; line-height: 1.2; margin-right: auto; }
+.brand b { font-size: 15px; }
+.brand span { font-size: 12px; color: var(--ink-2); }
+.who { font-size: 13px; color: var(--ink-2); display: flex; gap: 8px; align-items: center; }
+.nav { max-width: 1240px; margin: 0 auto; padding: 0 16px; display: flex; flex-wrap: wrap; gap: 0 2px; }
+.nav a { padding: 8px 10px; font-size: 14px; color: var(--ink-2); text-decoration: none; border-bottom: 2px solid transparent; }
+.nav a:hover { color: var(--ink); }
+.nav a[aria-current="page"] { color: var(--ink); border-bottom-color: var(--accent); font-weight: 500; }
+.main { flex: 1; width: 100%; max-width: 1240px; margin: 0 auto; padding: 18px 16px 40px; display: grid; gap: 18px; align-content: start; }
+.pageHead { display: flex; flex-wrap: wrap; gap: 8px 16px; justify-content: space-between; align-items: baseline; }
+.pageHead p { color: var(--ink-2); font-size: 14px; }
+@media print { .header, .notice { display: none; } .main { padding: 0; } }
