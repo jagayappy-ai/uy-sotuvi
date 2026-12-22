@@ -80,7 +80,7 @@ function SaleBlock({ d }: { d: SaleDetail }) {
 
   if (d.sale.cancelled) {
     return (
-      <Section title={`${d.apartment.number}-xonadon — sotuv bekor qilingan`}>
+      <Section title={`${d.apartment.buildingName}, ${d.apartment.number}-xonadon — sotuv bekor qilingan`}>
         <p className="small">Bekor qilindi: {formatDateTime(d.sale.cancelled.at)}. Sabab: {d.sale.cancelled.reason}.</p>
         <p className="small muted">Shartnoma narxi {formatSom(d.sale.price)}. Mijoz to'lagan: {formatSom(l.totalPaid)}{l.totalPaid ? " — qaytarilishi kerak bo'lishi mumkin" : ""}.</p>
       </Section>
@@ -119,7 +119,7 @@ function SaleBlock({ d }: { d: SaleDetail }) {
   };
 
   return (
-    <Section title={`${d.apartment.number}-xonadon`} aside={l.overdueDebt > 0 ? <LateTag days={l.daysLate} /> : undefined}>
+    <Section title={`${d.apartment.buildingName}, ${d.apartment.number}-xonadon`} aside={l.overdueDebt > 0 ? <LateTag days={l.daysLate} /> : undefined}>
       <div className={s.stats}>
         <div><span>Shartnoma narxi</span><b>{formatSom(d.sale.price)}</b><small>{formatDate(d.sale.saleDate)}, {d.sale.months} oy</small></div>
         <div><span>To'landi</span><b>{formatSom(l.totalPaid)}</b>{l.overpaid > 0 && <small>ortiqcha {formatSom(l.overpaid)}</small>}</div>

@@ -15,7 +15,7 @@ export function TelegramPage() {
   const c = clients.find((x) => x.overdueDebt === 0 && x.remaining > 0);
   const n = news[0];
   const chats: { title: string; to: string; text: string; button?: string }[] = [];
-  if (d) chats.push({ title: "To'lov eslatmasi", to: d.name, text: reminderText({ name: d.name, firmName: st.firmName, apartmentNumber: d.apartmentNumber, debt: d.debt, since: d.since }), button: "To'lov jadvalim" });
+  if (d) chats.push({ title: "To'lov eslatmasi", to: d.name, text: reminderText({ name: d.name, firmName: st.firmName, apartmentNumber: d.apartmentNumber, buildingName: d.buildingName, debt: d.debt, since: d.since }), button: "To'lov jadvalim" });
   if (c) chats.push({ title: "To'lov qabul qilindi", to: c.client.name, text: `${c.client.name}, to'lovingiz qabul qilindi. Rahmat!\n\nJami to'langan: ${formatSom(c.totalPaid)}\nQoldi: ${formatSom(c.remaining)}`, button: "Uyim sahifasi" });
   if (n) chats.push({ title: "Uyim qurilyapti", to: "barcha xaridorlar", text: `${st.buildingName}: haftalik yangilik, ${formatDate(n.date)}\n\n${n.floor ? `${n.floor}-qavat. ` : ""}${n.note}`, button: "Lentani ochish" });
   return (

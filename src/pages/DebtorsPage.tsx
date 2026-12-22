@@ -22,13 +22,13 @@ export function DebtorsPage() {
       {list.length === 0 ? <Empty>Kechikkan to'lov yo'q.</Empty> : (
         <div>
           {list.map((d) => {
-            const text = reminderText({ name: d.name, firmName: settings.firmName, apartmentNumber: d.apartmentNumber, debt: d.debt, since: d.since });
+            const text = reminderText({ name: d.name, firmName: settings.firmName, apartmentNumber: d.apartmentNumber, buildingName: d.buildingName, debt: d.debt, since: d.since });
             const key = `${d.clientId}-${d.apartmentNumber}`;
             return (
               <div key={key} className={s.debtor}>
                 <div style={{ display: "grid", gap: 4, alignContent: "start" }}>
                   <h2><Link to={`/mijozlar/${d.clientId}`}>{d.name}</Link></h2>
-                  <p className="small num">{d.phone} · {d.apartmentNumber}-xonadon</p>
+                  <p className="small num">{d.phone} · {d.buildingName}, {d.apartmentNumber}-xonadon</p>
                   <p><b className="num" style={{ color: "var(--danger)" }}>{d.daysLate} kun</b> kechikkan, {formatDate(d.since)} dan beri</p>
                   <p>Qarz: <b className="num">{formatSom(d.debt)}</b></p>
                 </div>

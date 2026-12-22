@@ -232,7 +232,7 @@ function OwnersTab() {
                 <tr key={c.client.id}>
                   <td><Link to={`/mijozlar/${c.client.id}`}>{c.client.name}</Link></td>
                   <td className="num">{c.client.phone}</td>
-                  <td className="num">{c.apartmentNumbers.map((x) => `№${x}`).join(", ") || "—"}</td>
+                  <td className="num">{c.apartmentLabels.join(", ") || "—"}</td>
                   <td className="r num">{formatSom(c.remaining)}</td>
                   <td><Button size="small" variant="quiet" onClick={() => setEdit(c.client.id)}>Tahrirlash</Button></td>
                 </tr>

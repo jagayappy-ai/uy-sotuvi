@@ -18,7 +18,7 @@ export function DirectorPage() {
   const { d, st } = data.data;
   const text = eveningText({
     date: d.today, buildingName: st.buildingName, sales: d.todaySales, received: d.todayReceived, paymentsCount: d.todayPaymentsCount,
-    late: d.debtors.map((x) => ({ name: x.name, apartmentNumber: x.apartmentNumber, days: x.daysLate, debt: x.debt })), counts: d.counts,
+    late: d.debtors.map((x) => ({ name: x.name, apartmentNumber: x.apartmentNumber, buildingName: x.buildingName, days: x.daysLate, debt: x.debt })), counts: d.counts,
   });
   return (
     <>

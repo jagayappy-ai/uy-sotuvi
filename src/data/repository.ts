@@ -44,6 +44,8 @@ export interface BuildingSummary extends Building {
 export interface ClientSummary {
   client: Client;
   apartmentNumbers: number[];
+  /** "Dom · №5" ko'rinishida */
+  apartmentLabels: string[];
   totalPaid: number;
   remaining: number;
   overdueDebt: number;
@@ -52,7 +54,7 @@ export interface ClientSummary {
 
 export interface SaleDetail {
   sale: Sale;
-  apartment: Apartment;
+  apartment: Apartment & { buildingName: string };
   ledger: Ledger;
   payments: Payment[];
   referrerName: string | null;
@@ -68,6 +70,7 @@ export interface Debtor {
   name: string;
   phone: string;
   apartmentNumber: number;
+  buildingName: string;
   daysLate: number;
   debt: number;
   since: string;
@@ -82,7 +85,7 @@ export interface Dashboard {
   totalDebt: number;
   totalContract: number;
   totalReceived: number;
-  todaySales: { apartmentNumber: number; clientName: string; price: number }[];
+  todaySales: { apartmentNumber: number; buildingName: string; clientName: string; price: number }[];
   todayReceived: number;
   todayPaymentsCount: number;
   debtors: Debtor[];

@@ -141,6 +141,7 @@ export class LocalRepository implements Repository {
       const since = l.rows.find((r) => r.remaining > 0)!.dueDate;
       list.push({
         clientId: c.id, name: c.name, phone: c.phone, apartmentNumber: this.apt(db, sale.apartmentId).number,
+        buildingName: this.bName(db, this.apt(db, sale.apartmentId)),
         daysLate: l.daysLate, debt: l.overdueDebt, since,
       });
     }
@@ -328,6 +329,7 @@ export class LocalRepository implements Repository {
         return {
           client,
           apartmentNumbers: sales.map((s) => this.apt(db, s.apartmentId).number),
+          apartmentLabels: sales.map((s) => { const a = this.apt(db, s.apartmentId); return `${this.bName(db, a)} · №${a.number}`; }),
           totalPaid: ledgers.reduce((t, l) => t + l.totalPaid, 0),
           remaining: ledgers.reduce((t, l) => t + l.remaining, 0),
           overdueDebt: ledgers.reduce((t, l) => t + l.overdueDebt, 0),
@@ -345,7 +347,7 @@ export class LocalRepository implements Repository {
       .filter((s) => s.clientId === clientId)
       .map((sale) => ({
         sale,
-        apartment: this.apt(db, sale.apartmentId),
+        apartment: { ...this.apt(db, sale.apartmentId), buildingName: this.bName(db, this.apt(db, sale.apartmentId)) },
         ledger: this.ledgerOf(db, sale),
         payments: db.payments.filter((p) => p.saleId === sale.id).sort((a, b) => b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt)),
         referrerName: sale.referrerClientId ? db.clients.find((c) => c.id === sale.referrerClientId)?.name ?? null : null,
@@ -424,6 +426,7 @@ export class LocalRepository implements Repository {
         .filter((s) => s.saleDate === today)
         .map((s) => ({
           apartmentNumber: this.apt(db, s.apartmentId).number,
+          buildingName: this.bName(db, this.apt(db, s.apartmentId)),
           clientName: db.clients.find((c) => c.id === s.clientId)!.name,
           price: s.price,
         })),
@@ -491,6 +494,10 @@ export class LocalRepository implements Repository {
   }
 
   // ——— admin ———
+
+  private bName(db: DB, a: Apartment): string {
+    return db.buildings.find((b) => b.id === a.buildingId)?.name ?? "";
+  }
 
   private building(db: DB, id: string): Building {
     const b = db.buildings.find((x) => x.id === id);

@@ -28,7 +28,7 @@ export function ClientsPage() {
                 <tr key={c.client.id}>
                   <td><Link to={`/mijozlar/${c.client.id}`}>{c.client.name}</Link></td>
                   <td className="num">{c.client.phone}</td>
-                  <td className="num">{c.apartmentNumbers.map((n) => `№${n}`).join(", ") || "—"}</td>
+                  <td className="num">{c.apartmentLabels.join(", ") || "—"}</td>
                   <td className="r num">{formatSom(c.totalPaid)}</td>
                   <td className="r num">{formatSom(c.remaining)}</td>
                   <td>{c.overdueDebt > 0 ? <LateTag days={c.daysLate} /> : <span className="small muted">{c.remaining === 0 ? "to'liq to'langan" : "o'z vaqtida"}</span>}</td>
