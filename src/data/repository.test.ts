@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { LocalRepository, STORAGE_KEY } from "./localRepository";
-import { ConflictError, ForbiddenError, UserError } from "./repository";
-import { memoryStore, type KeyValueStore } from "./store";
+import { LocalRepository, STORAGE_KEY } from "./localRepository.js";
+import { ConflictError, ForbiddenError, UserError } from "./repository.js";
+import { memoryStore, type KeyValueStore } from "./store.js";
 
 let now = new Date("2026-12-16T09:00:00+05:00");
 const clock = () => now;

@@ -1,8 +1,8 @@
-import type { Ledger } from "../lib/ledger";
+import type { Ledger } from "../lib/ledger.js";
 import type {
-  Actor, Apartment, Client, LogEntry, News, NewsInput, Payment, PaymentInput,
+  Actor, Apartment, ApartmentEditInput, Client, ClientEditInput, StructureInput, LogEntry, News, NewsInput, Payment, PaymentInput,
   ReserveInput, Reservation, Sale, SellInput, Settings,
-} from "./schema";
+} from "./schema.js";
 
 /** Foydalanuvchiga ko'rsatsa bo'ladigan xato (masalan, "xonadon band"). */
 export class UserError extends Error {
@@ -11,8 +11,18 @@ export class UserError extends Error {
     this.name = "UserError";
   }
 }
-export class ConflictError extends UserError {}
-export class ForbiddenError extends UserError {}
+export class ConflictError extends UserError {
+  constructor(message: string) {
+    super(message);
+    this.name = "ConflictError";
+  }
+}
+export class ForbiddenError extends UserError {
+  constructor(message: string) {
+    super(message);
+    this.name = "ForbiddenError";
+  }
+}
 
 export interface ApartmentView extends Apartment {
   price: number;
@@ -117,6 +127,13 @@ export interface Repository {
   listLog(actor: Actor): Promise<LogEntry[]>;
   getBuyerView(accessCode: string): Promise<BuyerView | null>;
   getDemoBuyerCode(): Promise<string | null>;
+
+  // ——— admin ———
+  updateStructure(actor: Actor, input: StructureInput): Promise<void>;
+  updateApartment(actor: Actor, apartmentId: string, input: ApartmentEditInput): Promise<void>;
+  updateClient(actor: Actor, clientId: string, input: ClientEditInput): Promise<void>;
+  cancelSale(actor: Actor, saleId: string, reason: string): Promise<void>;
+  startEmpty(actor: Actor): Promise<void>;
 
   exportBackup(actor: Actor): Promise<string>;
   importBackup(actor: Actor, json: string): Promise<void>;

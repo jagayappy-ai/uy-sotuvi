@@ -13,13 +13,13 @@ import { DirectorPage } from "./pages/DirectorPage";
 import { LogPage } from "./pages/LogPage";
 import { LoginPage } from "./pages/LoginPage";
 import { NotFound } from "./pages/NotFound";
-import { SettingsPage } from "./pages/SettingsPage";
+import { AdminPage } from "./pages/AdminPage";
 import { TelegramPage } from "./pages/TelegramPage";
 
 function RequireRole({ only }: { only?: Actor }) {
   const { role } = useApp();
   if (!role) return <Navigate to="/kirish" replace />;
-  if (only && role !== only) return <NotFound text="Bu sahifa faqat direktor uchun." />;
+  if (only && role !== only) return <NotFound text="Bu sahifa faqat admin uchun." />;
   return <Outlet />;
 }
 
@@ -42,7 +42,8 @@ export function Root() {
               <Route element={<RequireRole only="director" />}>
                 <Route path="direktor" element={<DirectorPage />} />
                 <Route path="jurnal" element={<LogPage />} />
-                <Route path="sozlamalar" element={<SettingsPage />} />
+                <Route path="admin" element={<AdminPage />} />
+                <Route path="sozlamalar" element={<Navigate to="/admin" replace />} />
               </Route>
               <Route path="*" element={<NotFound />} />
             </Route>

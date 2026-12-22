@@ -7,7 +7,8 @@ import { formatDateTime } from "../lib/dates";
 
 const ACTIONS: Record<string, string> = {
   sale: "Sotuv", payment: "To'lov", payment_cancel: "To'lov bekor", price_change: "Narx", settings: "Sozlama",
-  reserve: "Band", reserve_cancel: "Band bekor", reserve_expire: "Band tugadi", news: "Yangilik", backup_restore: "Zaxira", demo_reset: "Namuna",
+  reserve: "Band", reserve_cancel: "Band bekor", reserve_expire: "Band tugadi", news: "Yangilik", backup_restore: "Zaxira", demo_reset: "Tozalash / namuna",
+  structure: "Bino tuzilishi", apartment_edit: "Xonadon tahriri", client_edit: "Mijoz tahriri", sale_cancel: "Sotuv bekor",
 };
 
 export function LogPage() {

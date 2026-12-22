@@ -1,6 +1,6 @@
 import { z } from "zod";
-import { isValidISODate } from "../lib/dates";
-import { normalizePhone } from "../lib/phone";
+import { isValidISODate } from "../lib/dates.js";
+import { normalizePhone } from "../lib/phone.js";
 
 export const isoDate = z.string().refine(isValidISODate, "Sana noto'g'ri");
 export const timestamp = z.string().refine((s) => !Number.isNaN(Date.parse(s)), "Vaqt noto'g'ri");
@@ -28,15 +28,18 @@ export const settingsSchema = z.object({
   reserveDays: z.number().int().min(1, "Kamida 1 kun").max(30, "Ko'pi bilan 30 kun"),
   pricePerM2: positiveMoney,
   referralDiscount: money,
+  entrances: z.number().int().min(1).max(10).default(2),
+  floors: z.number().int().min(1).max(40).default(9),
+  perFloor: z.number().int().min(1).max(12).default(4),
 });
 export type Settings = z.infer<typeof settingsSchema>;
 
 export const apartmentSchema = z.object({
   id,
   number: z.number().int().min(1),
-  entrance: z.number().int().min(1).max(2),
-  floor: z.number().int().min(1).max(9),
-  position: z.number().int().min(1).max(4),
+  entrance: z.number().int().min(1).max(10),
+  floor: z.number().int().min(1).max(40),
+  position: z.number().int().min(1).max(12),
   rooms: z.number().int().min(1).max(6),
   area: z.number().positive().max(500),
   customPrice: positiveMoney.nullable(),
@@ -85,6 +88,7 @@ export const saleSchema = z.object({
   referrerClientId: id.nullable(),
   createdAt: timestamp,
   actor: roleSchema,
+  cancelled: z.object({ reason: z.string().min(3).max(300), at: timestamp, actor: roleSchema }).nullable().default(null),
 });
 export type Sale = z.infer<typeof saleSchema>;
 
@@ -104,11 +108,13 @@ export const paymentSchema = z.object({
 });
 export type Payment = z.infer<typeof paymentSchema>;
 
-export const PHOTO_RE = /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/;
+export const PHOTO_DATA_RE = /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+\/=]+$/;
+/** Rasm: brauzerdagi data URL yoki serverdagi rasm havolasi. */
+export const PHOTO_RE = /^(data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+\/=]+|\/api\/photo\?id=[0-9a-f-]{36})$/;
 export const newsSchema = z.object({
   id,
   date: isoDate,
-  floor: z.number().int().min(0).max(9),
+  floor: z.number().int().min(0).max(40),
   note: z.string().trim().min(3, "Izoh juda qisqa").max(600, "Izoh juda uzun"),
   photo: z.string().max(3_000_000).regex(PHOTO_RE).nullable(),
   createdAt: timestamp,
@@ -118,6 +124,7 @@ export type News = z.infer<typeof newsSchema>;
 export const logActions = [
   "sale", "payment", "payment_cancel", "price_change", "settings",
   "reserve", "reserve_cancel", "reserve_expire", "news", "backup_restore", "demo_reset",
+  "structure", "apartment_edit", "client_edit", "sale_cancel",
 ] as const;
 export const logSchema = z.object({
   id,
@@ -151,8 +158,10 @@ export const dbSchema = z
     unique("Mijozlar", db.clients.map((c) => c.id));
     unique("Sotuvlar", db.sales.map((s) => s.id));
     unique("To'lovlar", db.payments.map((p) => p.id));
-    // Bitta xonadon faqat bir marta sotiladi
-    unique("Sotuvdagi xonadonlar", db.sales.map((s) => s.apartmentId));
+    // Bitta xonadon faqat bir marta sotiladi (bekor qilingan sotuvlar hisobga olinmaydi)
+    unique("Sotuvdagi xonadonlar", db.sales.filter((s) => !s.cancelled).map((s) => s.apartmentId));
+    unique("Xonadon raqamlari", db.apartments.map((a) => String(a.number)));
+    unique("Mijoz telefonlari", db.clients.map((c) => c.phone));
     unique("Xaridor kodlari", db.clients.map((c) => c.accessCode));
     const apt = new Map(db.apartments.map((a) => [a.id, a]));
     const clients = new Set(db.clients.map((c) => c.id));
@@ -160,11 +169,13 @@ export const dbSchema = z
     for (const s of db.sales) {
       const a = apt.get(s.apartmentId);
       if (!a) fail("Sotuvda mavjud bo'lmagan xonadon");
-      else if (a.status !== "sold" || a.saleId !== s.id) fail(`${a.number}-xonadon holati sotuvga mos emas`);
+      else if (s.cancelled) {
+        if (a.saleId === s.id) fail(`${a.number}-xonadon bekor qilingan sotuvga bog'langan`);
+      } else if (a.status !== "sold" || a.saleId !== s.id) fail(`${a.number}-xonadon holati sotuvga mos emas`);
       if (!clients.has(s.clientId)) fail("Sotuvda mavjud bo'lmagan mijoz");
       if (s.schedule.reduce((t, r) => t + r.amount, 0) !== s.price) fail("Jadval yig'indisi narxga teng emas");
     }
-    for (const a of db.apartments) if (a.status === "sold" && !(a.saleId && sales.has(a.saleId))) fail(`${a.number}-xonadon: sotuv topilmadi`);
+    for (const a of db.apartments) if (a.status === "sold" && !(a.saleId && sales.has(a.saleId) && !sales.get(a.saleId)!.cancelled)) fail(`${a.number}-xonadon: sotuv topilmadi`);
     for (const p of db.payments) if (!sales.has(p.saleId)) fail("To'lov mavjud bo'lmagan sotuvga bog'langan");
   });
 export type DB = z.infer<typeof dbSchema>;
@@ -204,8 +215,25 @@ export const cancelReason = z.string().trim().min(3, "Sababini yozing (kamida 3 
 
 export const newsInput = z.object({
   date: isoDate,
-  floor: z.number().int().min(0).max(9),
+  floor: z.number().int().min(0).max(40),
   note: z.string().trim().min(3, "Izoh juda qisqa").max(600, "Izoh juda uzun"),
   photo: z.string().max(3_000_000, "Rasm juda katta").regex(PHOTO_RE, "Rasm formati noto'g'ri").nullable(),
 });
 export type NewsInput = z.input<typeof newsInput>;
+
+export const structureInput = z.object({
+  entrances: z.number().int().min(1, "Kamida 1 podyezd").max(10, "Ko'pi bilan 10 podyezd"),
+  floors: z.number().int().min(1, "Kamida 1 qavat").max(40, "Ko'pi bilan 40 qavat"),
+  perFloor: z.number().int().min(1, "Qavatda kamida 1 xonadon").max(12, "Qavatda ko'pi bilan 12 xonadon"),
+});
+export type StructureInput = z.input<typeof structureInput>;
+
+export const apartmentEditInput = z.object({
+  number: z.number().int().min(1, "Raqam 1 dan boshlanadi").max(99999),
+  rooms: z.number().int().min(1, "Kamida 1 xona").max(6, "Ko'pi bilan 6 xona"),
+  area: z.number().positive("Maydon 0 dan katta bo'lsin").max(500, "Maydon juda katta"),
+});
+export type ApartmentEditInput = z.input<typeof apartmentEditInput>;
+
+export const clientEditInput = z.object({ name, phone });
+export type ClientEditInput = z.input<typeof clientEditInput>;

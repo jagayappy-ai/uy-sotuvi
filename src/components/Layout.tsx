@@ -1,15 +1,17 @@
 import { NavLink, Outlet, useNavigate } from "react-router";
 import { useApp, useLoad } from "../context";
+import { DATA_MODE } from "../data";
 import { Button } from "./ui";
 import s from "./Layout.module.css";
 import type { ReactNode } from "react";
 
 export function DemoNotice() {
-  return <div className={`${s.notice} no-print`}>Namuna, haqiqiy mijoz ma'lumotini kiritmang</div>;
+  if (DATA_MODE !== "local") return null;
+  return <div className={`${s.notice} no-print`}>Sinov rejimi: ma'lumot faqat shu brauzerda saqlanadi</div>;
 }
 
 export function Layout() {
-  const { role, setRole } = useApp();
+  const { role, logout } = useApp();
   const nav = useNavigate();
   const st = useLoad((r) => r.getSettings());
   const links: [string, string, boolean][] = [
@@ -21,7 +23,7 @@ export function Layout() {
     ["/qurilish", "Qurilish", true],
     ["/telegram", "Telegram (namuna)", true],
     ["/jurnal", "Jurnal", role === "director"],
-    ["/sozlamalar", "Sozlamalar", role === "director"],
+    ["/admin", "Admin panel", role === "director"],
   ];
   return (
     <div className={s.shell}>
@@ -33,8 +35,8 @@ export function Layout() {
             <span>{st.status === "ok" ? st.data.buildingName : ""}</span>
           </div>
           <div className={s.who}>
-            <span>{role === "director" ? "Direktor" : "Menejer"}</span>
-            <Button size="small" variant="quiet" onClick={() => { setRole(null); nav("/kirish"); }}>Chiqish</Button>
+            <span>{role === "director" ? "Admin" : "Menejer"}</span>
+            <Button size="small" variant="quiet" onClick={async () => { await logout(); nav("/kirish"); }}>Chiqish</Button>
           </div>
         </div>
         <nav className={s.nav} aria-label="Asosiy menyu">

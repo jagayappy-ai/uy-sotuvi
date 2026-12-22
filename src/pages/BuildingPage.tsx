@@ -19,7 +19,7 @@ function matches(a: ApartmentView, f: Filter) {
 }
 
 export function BuildingPage() {
-  const data = useLoad((r) => r.listApartments());
+  const data = useLoad(async (r) => ({ list: await r.listApartments(), st: await r.getSettings() }));
   const [f, setF] = useState<Filter>(EMPTY);
   const [params, setParams] = useSearchParams();
   const selectedId = params.get("x");
@@ -33,7 +33,10 @@ export function BuildingPage() {
 
   if (data.status === "loading") return <Loading />;
   if (data.status === "error") return <ErrorBox error={data.error} />;
-  const list = data.data;
+  const { list, st } = data.data;
+  const floorsDesc = Array.from({ length: st.floors }, (_, i) => st.floors - i);
+  const entrances = Array.from({ length: st.entrances }, (_, i) => i + 1);
+  const roomOptions = [...new Set(list.map((a) => a.rooms))].sort((a, b) => a - b);
   const count = (st: ApartmentStatus) => list.filter((a) => a.status === st).length;
   const shown = list.filter((a) => matches(a, f)).length;
   const selected = list.find((a) => a.id === selectedId) ?? null;
@@ -43,19 +46,19 @@ export function BuildingPage() {
     <>
       <PageHead
         title="Bino sxemasi"
-        sub={`${list.length} xonadon · sotilgan ${count("sold")} · band ${count("reserved")} · bo'sh ${count("free")}`}
+        sub={`${st.buildingName} · ${st.floors} qavat, ${st.entrances} podyezd · ${list.length} xonadon · sotilgan ${count("sold")} · band ${count("reserved")} · bo'sh ${count("free")}`}
       />
       <div className={s.filters} role="search">
         <Field label="Xonalar" id="f-rooms">
           <select id="f-rooms" value={f.rooms} onChange={(e) => setF({ ...f, rooms: e.target.value })}>
             <option value="">Hammasi</option>
-            {[1, 2, 3].map((n) => <option key={n} value={n}>{n} xonali</option>)}
+            {roomOptions.map((n) => <option key={n} value={n}>{n} xonali</option>)}
           </select>
         </Field>
         <Field label="Qavat" id="f-floor">
           <select id="f-floor" value={f.floor} onChange={(e) => setF({ ...f, floor: e.target.value })}>
             <option value="">Hammasi</option>
-            {[9, 8, 7, 6, 5, 4, 3, 2, 1].map((n) => <option key={n} value={n}>{n}-qavat</option>)}
+            {floorsDesc.map((n) => <option key={n} value={n}>{n}-qavat</option>)}
           </select>
         </Field>
         <Field label="Holati" id="f-st">
@@ -78,11 +81,11 @@ export function BuildingPage() {
       {filtered && shown === 0 && <Empty>Bu filtrga mos xonadon yo'q. Narx oralig'ini kengaytirib ko'ring.</Empty>}
       <div className={s.wrap}>
         <div className={s.building}>
-          {[1, 2].map((ent) => (
+          {entrances.map((ent) => (
             <div key={ent} className={s.entrance}>
               <h2>{ent}-podyezd</h2>
-              {[9, 8, 7, 6, 5, 4, 3, 2, 1].map((floor) => (
-                <div key={floor} className={s.floor}>
+              {floorsDesc.map((floor) => (
+                <div key={floor} className={s.floor} style={{ gridTemplateColumns: `22px repeat(${st.perFloor}, minmax(68px, 1fr))` }}>
                   <span className={s.floorNo} aria-hidden="true">{floor}</span>
                   {list.filter((a) => a.entrance === ent && a.floor === floor).sort((a, b) => a.position - b.position).map((a) => (
                     <button
@@ -158,8 +161,9 @@ function ApartmentPanel({ a, onClose }: { a: ApartmentView; onClose: () => void 
         <p className="small">Band: <b>{a.reservation.clientName}</b>, {a.reservation.phone}. Muddati: <span className="num">{lastLabel}</span> gacha.</p>
       )}
       {a.status === "sold" && a.clientId && (
-        <p className="small">Xaridor: <Link to={`/mijozlar/${a.clientId}`}>{a.clientName}</Link></p>
+        <p className="small">Egasi: <Link to={`/mijozlar/${a.clientId}`}><b>{a.clientName}</b></Link>{a.sale ? ` · shartnoma ${formatDate(a.sale.saleDate)}` : ""}. To'lovlar va tahrirlash — egasining sahifasida.</p>
       )}
+      {a.status === "free" && <p className="small muted">Sotish uchun: "Hisoblash va sotish" → shartlarni kiriting → "Sotuvni rasmiylashtirish". Mijoz o'ylab ko'rmoqchi bo'lsa — "Band qilish".</p>}
       {ok && <OkBox>{ok}</OkBox>}
       {!!err && <ErrorBox error={err} />}
       <div className={s.actions}>

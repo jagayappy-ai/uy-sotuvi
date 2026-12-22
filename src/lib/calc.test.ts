@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { addMonthsClamped, daysBetween, formatDate } from "./dates";
-import { buildLedger, type LedgerPayment } from "./ledger";
-import { apartmentPrice, formatSom, parseSom, percentOf } from "./money";
-import { buildSchedule, scheduleTotal } from "./schedule";
+import { addMonthsClamped, daysBetween, formatDate } from "./dates.js";
+import { buildLedger, type LedgerPayment } from "./ledger.js";
+import { apartmentPrice, formatSom, parseSom, percentOf } from "./money.js";
+import { buildSchedule, scheduleTotal } from "./schedule.js";
 
 const pay = (id: string, amount: number, date: string, cancelled: unknown = null): LedgerPayment => ({
   id, amount, date, createdAt: `${date}T10:00:00Z`, cancelled,

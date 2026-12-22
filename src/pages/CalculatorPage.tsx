@@ -32,6 +32,7 @@ export function CalculatorPage() {
   const [done, setDone] = useState<{ clientId: string; number: number } | null>(null);
   const [busy, setBusy] = useState(false);
   const today = todayISO();
+  const [saleDate, setSaleDate] = useState(today);
 
   const apt = apts.status === "ok" ? apts.data.find((a) => a.id === aptId) ?? null : null;
   const sellable = apt && apt.status !== "sold";
@@ -45,12 +46,13 @@ export function CalculatorPage() {
     try {
       if (!price) return { error: "Narxni kiriting" };
       if (Number.isNaN(down)) return { error: "Foiz 0 dan 100 gacha bo'lsin" };
-      const rows = buildSchedule({ price, downPayment: down, months: monthsNum, startDate: today });
+      if (!saleDate || saleDate > today) return { error: "Shartnoma sanasi bugundan keyin bo'lolmaydi" };
+      const rows = buildSchedule({ price, downPayment: down, months: monthsNum, startDate: saleDate });
       return { rows };
     } catch (e) {
       return { error: (e as Error).message };
     }
-  }, [price, down, monthsNum, today]);
+  }, [price, down, monthsNum, saleDate, today]);
 
   const monthly = calc.rows?.find((r) => r.no === 1)?.amount ?? 0;
 
@@ -65,7 +67,7 @@ export function CalculatorPage() {
     setBusy(true); setErr(null);
     try {
       const sale = await repo.sell(actor, {
-        apartmentId: apt.id, clientName: name, phone, downPayment: down, months: monthsNum, saleDate: today,
+        apartmentId: apt.id, clientName: name, phone, downPayment: down, months: monthsNum, saleDate,
         referralCode: ref?.ok ? refCode : undefined, downPaidMethod: paidNow === "no" ? null : paidNow,
       });
       setDone({ clientId: sale.clientId, number: apt.number });
@@ -79,7 +81,7 @@ export function CalculatorPage() {
 
   return (
     <>
-      <PageHead title="Bo'lib to'lash kalkulyatori" sub="Oylik to'lov 1 000 so'mgacha yaxlitlanadi, farq oxirgi oyga qo'shiladi." aside={
+      <PageHead title="Bo'lib to'lash va sotish" sub="1) Xonadonni tanlang · 2) Boshlang'ich to'lov va oylarni kiriting · 3) Jadvalni mijozga ko'rsating yoki chop eting · 4) “Sotuvni rasmiylashtirish”" aside={
         calc.rows && <Button className="no-print" onClick={() => window.print()}>Jadvalni chop etish</Button>} />
       {done && <OkBox>{done.number}-xonadon sotildi. <Link to={`/mijozlar/${done.clientId}`}>Mijoz sahifasini ochish</Link></OkBox>}
       <div className={s.grid}>
@@ -98,13 +100,17 @@ export function CalculatorPage() {
             {downMode === "pct"
               ? <Field label="Foiz, %" id="c-pct"><input id="c-pct" inputMode="decimal" value={pct} onChange={(e) => setPct(e.target.value)} /></Field>
               : <Field label="Summa, so'm" id="c-down"><MoneyInput id="c-down" value={downSum} onChange={setDownSum} /></Field>}
-            <Field label="Oylar soni" id="c-m"><input id="c-m" type="number" min={0} max={120} value={months} onChange={(e) => setMonths(e.target.value)} /></Field>
+            <Field label="Oylar soni" id="c-m" hint="0 — bir yo'la to'liq"><input id="c-m" type="number" min={0} max={120} value={months} onChange={(e) => setMonths(e.target.value)} /></Field>
           </div>
+          <Field label="Shartnoma sanasi" id="c-date" hint={saleDate !== today ? "Eski sotuvni kiritmoqdasiz: jadval shu sanadan hisoblanadi." : "Oylik to'lovlar har oy shu kunga tushadi. Eski sotuvni kiritish uchun o'tgan sanani tanlang."}>
+            <input id="c-date" type="date" value={saleDate} max={today} onChange={(e) => setSaleDate(e.target.value)} />
+          </Field>
           {calc.error && <p className="small" role="alert" style={{ color: "var(--danger)" }}>{calc.error}</p>}
           {sellable && calc.rows && !selling && <Button variant="primary" onClick={() => { setSelling(true); setDone(null); if (apt.reservation) { setName(apt.reservation.clientName); setPhone(apt.reservation.phone); } }}>Sotuvni rasmiylashtirish</Button>}
           {selling && apt && (
             <form className={s.sell} onSubmit={onSell}>
               <h2>Sotuv: {apt.number}-xonadon</h2>
+              <p className="small muted">Narx {formatSom(price)}, boshlang'ich {formatSom(Number.isNaN(down) ? 0 : down)}, {monthsNum} oy, sana {formatDate(saleDate)}. Tekshirib, mijoz ma'lumotini kiriting.</p>
               <Field label="Xaridor ismi" id="s-name"><input id="s-name" value={name} onChange={(e) => setName(e.target.value)} required /></Field>
               <Field label="Telefon" id="s-phone"><input id="s-phone" type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} required /></Field>
               <Field label="Tanish kodi (bo'lsa)" id="s-ref" hint={ref ? (ref.ok ? `${ref.referrerName} tavsiyasi · chegirma ${formatSom(ref.discount)}` : undefined) : "Mijozni boshqa xaridor olib kelgan bo'lsa"} error={ref && !ref.ok ? ref.reason : null}>
@@ -128,7 +134,7 @@ export function CalculatorPage() {
         <div className={s.col}>
           <div className={s.printHead}>
             <h1>To'lov jadvali{apt ? `: ${apt.number}-xonadon` : ""}</h1>
-            <p className="small">Tuzilgan sana: {formatDate(today)}. Taxminiy hisob, shartnoma emas.</p>
+            <p className="small">Shartnoma sanasi: {formatDate(saleDate)}. Taxminiy hisob, shartnoma emas.</p>
           </div>
           {calc.rows ? (
             <>

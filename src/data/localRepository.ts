@@ -1,23 +1,24 @@
 import type { z } from "zod";
-import { monthKey, todayISO } from "../lib/dates";
-import { newAccessCode, newId, newReferralCode } from "../lib/ids";
-import { buildLedger } from "../lib/ledger";
-import { apartmentPrice, formatSom } from "../lib/money";
-import { normalizePhone } from "../lib/phone";
-import { buildSchedule } from "../lib/schedule";
+import { monthKey, todayISO } from "../lib/dates.js";
+import { newAccessCode, newId, newReferralCode } from "../lib/ids.js";
+import { buildLedger } from "../lib/ledger.js";
+import { apartmentPrice, formatSom } from "../lib/money.js";
+import { normalizePhone } from "../lib/phone.js";
+import { buildSchedule } from "../lib/schedule.js";
 import {
   ConflictError, ForbiddenError, UserError,
   type ApartmentView, type BuyerView, type ClientDetail, type ClientSummary, type Dashboard,
   type Debtor, type ReferralCheck, type Repository, type SaleDetail,
-} from "./repository";
+} from "./repository.js";
 import {
-  cancelReason, dbSchema, METHOD_LABEL, newsInput, paymentInput, reserveInput, sellInput, settingsSchema,
+  apartmentEditInput, clientEditInput, structureInput, cancelReason, dbSchema, METHOD_LABEL, newsInput, paymentInput, reserveInput, sellInput, settingsSchema,
   positiveMoney,
   type Actor, type Apartment, type DB, type LogEntry, type News, type NewsInput, type Payment,
   type PaymentInput, type Reservation, type ReserveInput, type Sale, type SellInput, type Settings,
-} from "./schema";
-import { createSeed } from "./seed";
-import type { KeyValueStore } from "./store";
+  type ApartmentEditInput, type ClientEditInput, type StructureInput,
+} from "./schema.js";
+import { buildApartments, createEmpty, createSeed } from "./seed.js";
+import type { KeyValueStore } from "./store.js";
 
 export const STORAGE_KEY = "uy-sotish-namuna:v1";
 
@@ -34,7 +35,7 @@ function parse<S extends z.ZodType>(schema: S, input: unknown): z.output<S> {
   return r.data;
 }
 
-const ROLE_NAME = { director: "Direktor", manager: "Menejer", system: "Tizim" } as const;
+const ROLE_NAME = { director: "Admin", manager: "Menejer", system: "Tizim" } as const;
 export const roleName = (a: LogEntry["actor"]) => ROLE_NAME[a];
 
 function requireDirector(actor: Actor) {
@@ -126,9 +127,14 @@ export class LocalRepository implements Repository {
     return buildLedger(sale.schedule, db.payments.filter((p) => p.saleId === sale.id), this.today());
   }
 
+  /** Bekor qilinmagan sotuvlar. */
+  private activeSales(db: DB): Sale[] {
+    return db.sales.filter((s) => !s.cancelled);
+  }
+
   private debtorsOf(db: DB): Debtor[] {
     const list: Debtor[] = [];
-    for (const sale of db.sales) {
+    for (const sale of this.activeSales(db)) {
       const l = this.ledgerOf(db, sale);
       if (l.overdueDebt <= 0) continue;
       const c = db.clients.find((x) => x.id === sale.clientId)!;
@@ -160,8 +166,9 @@ export class LocalRepository implements Repository {
         this.log(db, actor, "settings", `Band muddati: ${prev.reserveDays} → ${next.reserveDays} kun`);
       if (prev.firmName !== next.firmName || prev.buildingName !== next.buildingName)
         this.log(db, actor, "settings", `Nomlar: ${next.firmName}, ${next.buildingName}`);
-      db.settings = next;
-      return next;
+      // Bino tuzilishi faqat updateStructure orqali o'zgaradi
+      db.settings = { ...next, entrances: prev.entrances, floors: prev.floors, perFloor: prev.perFloor };
+      return db.settings;
     });
   }
 
@@ -256,7 +263,7 @@ export class LocalRepository implements Repository {
       const reservation = a.status === "reserved" ? db.reservations.find((r) => r.id === a.reservationId) : undefined;
       if (a.status === "reserved" && reservation?.phone !== v.phone)
         throw new ConflictError(`${a.number}-xonadon boshqa mijozga band qilingan. Avval bandni bekor qiling.`);
-      if (db.sales.some((s) => s.apartmentId === a.id)) throw new ConflictError(`${a.number}-xonadon allaqachon sotilgan`);
+      if (db.sales.some((s) => s.apartmentId === a.id && !s.cancelled)) throw new ConflictError(`${a.number}-xonadon allaqachon sotilgan`);
 
       const basePrice = priceOf(a, db.settings);
       let discount = 0;
@@ -287,7 +294,7 @@ export class LocalRepository implements Repository {
       const sale: Sale = {
         id: newId(), apartmentId: a.id, clientId: client.id, saleDate: v.saleDate, basePrice, discount, price,
         downPayment: v.downPayment, months: v.months, schedule, referrerClientId,
-        createdAt: this.clock().toISOString(), actor,
+        createdAt: this.clock().toISOString(), actor, cancelled: null,
       };
       db.sales.push(sale);
       if (reservation) reservation.state = "sold";
@@ -315,7 +322,7 @@ export class LocalRepository implements Repository {
     const db = this.load();
     return db.clients
       .map((client) => {
-        const sales = db.sales.filter((s) => s.clientId === client.id);
+        const sales = this.activeSales(db).filter((s) => s.clientId === client.id);
         const ledgers = sales.map((s) => this.ledgerOf(db, s));
         return {
           client,
@@ -351,6 +358,7 @@ export class LocalRepository implements Repository {
     return this.mutate((db) => {
       const sale = db.sales.find((s) => s.id === v.saleId);
       if (!sale) throw new UserError("Sotuv topilmadi");
+      if (sale.cancelled) throw new ConflictError("Bu sotuv bekor qilingan, unga to'lov kiritilmaydi");
       const l = this.ledgerOf(db, sale);
       if (v.amount > l.remaining)
         throw new UserError(`Summa qolgan qarzdan ko'p. Qolgan: ${formatSom(l.remaining)}`);
@@ -385,11 +393,13 @@ export class LocalRepository implements Repository {
     const db = this.load();
     const today = this.today();
     const month = monthKey(today);
-    const active = db.payments.filter((p) => !p.cancelled);
+    const sales = this.activeSales(db);
+    const saleIds = new Set(sales.map((s) => s.id));
+    const active = db.payments.filter((p) => !p.cancelled && saleIds.has(p.saleId));
     let monthPlanned = 0;
     let monthExpected = 0;
     let totalDebt = 0;
-    for (const s of db.sales) {
+    for (const s of sales) {
       const l = this.ledgerOf(db, s);
       totalDebt += l.overdueDebt;
       for (const r of l.rows)
@@ -407,9 +417,9 @@ export class LocalRepository implements Repository {
       monthPlanned,
       monthExpected,
       totalDebt,
-      totalContract: db.sales.reduce((t, s) => t + s.price, 0),
+      totalContract: sales.reduce((t, s) => t + s.price, 0),
       totalReceived: active.reduce((t, p) => t + p.amount, 0),
-      todaySales: db.sales
+      todaySales: sales
         .filter((s) => s.saleDate === today)
         .map((s) => ({
           apartmentNumber: this.apt(db, s.apartmentId).number,
@@ -450,7 +460,7 @@ export class LocalRepository implements Repository {
     const db = this.load();
     const client = db.clients.find((c) => c.accessCode === accessCode);
     if (!client) return null;
-    const sale = db.sales.find((s) => s.clientId === client.id) ?? null;
+    const sale = this.activeSales(db).find((s) => s.clientId === client.id) ?? null;
     const apt = sale ? this.apt(db, sale.apartmentId) : null;
     return {
       firmName: db.settings.firmName,
@@ -473,10 +483,94 @@ export class LocalRepository implements Repository {
 
   async getDemoBuyerCode() {
     const db = this.load();
-    const sale = [...db.sales]
+    const sale = [...this.activeSales(db)]
       .filter((s) => s.months > 0 && this.ledgerOf(db, s).overdueDebt === 0)
       .sort((a, b) => a.saleDate.localeCompare(b.saleDate))[Math.floor(db.sales.length / 3)] ?? db.sales[0];
     return sale ? db.clients.find((c) => c.id === sale.clientId)?.accessCode ?? null : null;
+  }
+
+  // ——— admin ———
+
+  async updateStructure(actor: Actor, input: StructureInput) {
+    requireDirector(actor);
+    const v = parse(structureInput, input);
+    this.mutate((db) => {
+      const removed = db.apartments.filter((a) => a.entrance > v.entrances || a.floor > v.floors || a.position > v.perFloor);
+      const busy = removed.filter((a) => a.status !== "free" || db.sales.some((s) => s.apartmentId === a.id));
+      if (busy.length)
+        throw new ConflictError(
+          `Kamaytirib bo'lmaydi: ${busy.map((a) => `№${a.number}`).slice(0, 8).join(", ")}${busy.length > 8 ? " va boshqalar" : ""} sotilgan, band yoki sotuv tarixi bor.`,
+        );
+      const s = db.settings;
+      const prev = `${s.entrances} podyezd, ${s.floors} qavat, qavatda ${s.perFloor}`;
+      db.apartments = buildApartments(v.entrances, v.floors, v.perFloor, db.apartments);
+      db.settings = { ...s, ...v };
+      this.log(db, actor, "structure", `Bino tuzilishi: ${prev} → ${v.entrances} podyezd, ${v.floors} qavat, qavatda ${v.perFloor}. Jami ${db.apartments.length} xonadon, raqamlar qayta hisoblandi.`);
+    });
+  }
+
+  async updateApartment(actor: Actor, apartmentId: string, input: ApartmentEditInput) {
+    requireDirector(actor);
+    const v = parse(apartmentEditInput, input);
+    this.mutate((db) => {
+      const a = this.apt(db, apartmentId);
+      if (db.apartments.some((x) => x.id !== a.id && x.number === v.number)) throw new ConflictError(`№${v.number} raqam boshqa xonadonda bor`);
+      const before = `№${a.number}, ${a.rooms} xona, ${a.area} m²`;
+      a.number = v.number;
+      a.rooms = v.rooms;
+      a.area = Math.round(v.area * 100) / 100;
+      this.log(db, actor, "apartment_edit", `Xonadon tahrirlandi: ${before} → №${a.number}, ${a.rooms} xona, ${a.area} m²`, a.id);
+    });
+  }
+
+  async updateClient(actor: Actor, clientId: string, input: ClientEditInput) {
+    requireDirector(actor);
+    const v = parse(clientEditInput, input);
+    this.mutate((db) => {
+      const c = db.clients.find((x) => x.id === clientId);
+      if (!c) throw new UserError("Mijoz topilmadi");
+      if (db.clients.some((x) => x.id !== c.id && x.phone === v.phone)) throw new ConflictError("Bu telefon boshqa mijozda bor");
+      const before = `${c.name}, ${c.phone}`;
+      c.name = v.name;
+      c.phone = v.phone;
+      const apt = this.activeSales(db).find((s) => s.clientId === c.id)?.apartmentId ?? null;
+      this.log(db, actor, "client_edit", `Mijoz tahrirlandi: ${before} → ${c.name}, ${c.phone}`, apt);
+    });
+  }
+
+  async cancelSale(actor: Actor, saleId: string, reason: string) {
+    requireDirector(actor);
+    const why = parse(cancelReason, reason);
+    this.mutate((db) => {
+      const sale = db.sales.find((s) => s.id === saleId);
+      if (!sale) throw new UserError("Sotuv topilmadi");
+      if (sale.cancelled) throw new ConflictError("Bu sotuv allaqachon bekor qilingan");
+      const paid = this.ledgerOf(db, sale).totalPaid;
+      sale.cancelled = { reason: why, at: this.clock().toISOString(), actor };
+      const a = this.apt(db, sale.apartmentId);
+      a.status = "free";
+      a.saleId = null;
+      a.reservationId = null;
+      const c = db.clients.find((x) => x.id === sale.clientId);
+      this.log(db, actor, "sale_cancel",
+        `${a.number}-xonadon sotuvi bekor qilindi (${c?.name ?? "?"}). Sabab: ${why}.${paid ? ` Mijoz to'lagan: ${formatSom(paid)}` : ""}`, a.id);
+    });
+  }
+
+  async startEmpty(actor: Actor) {
+    requireDirector(actor);
+    const current = this.store.get(STORAGE_KEY);
+    let settings: Settings | undefined;
+    if (current) {
+      try {
+        settings = dbSchema.parse(JSON.parse(current)).settings;
+      } catch {
+        settings = undefined;
+      }
+    }
+    const db = createEmpty(this.clock(), settings);
+    this.log(db, actor, "demo_reset", "Barcha ma'lumot tozalandi, bino bo'sh holatda");
+    this.save(db);
   }
 
   // ——— zaxira ———

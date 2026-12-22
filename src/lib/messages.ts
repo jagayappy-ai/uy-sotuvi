@@ -1,5 +1,5 @@
-import { formatDate } from "./dates";
-import { formatSom } from "./money";
+import { formatDate } from "./dates.js";
+import { formatSom } from "./money.js";
 
 export function reminderText(p: {
   name: string;

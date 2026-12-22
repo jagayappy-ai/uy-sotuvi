@@ -1,5 +1,5 @@
-import { daysBetween } from "./dates";
-import type { Installment } from "./schedule";
+import { daysBetween } from "./dates.js";
+import type { Installment } from "./schedule.js";
 
 export interface LedgerPayment {
   id: string;

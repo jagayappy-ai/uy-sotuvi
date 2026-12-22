@@ -1,8 +1,8 @@
-import { addDays, tashkentDateTime, todayISO } from "../lib/dates";
-import { apartmentPrice, formatSom, percentOf } from "../lib/money";
-import { buildSchedule } from "../lib/schedule";
-import { newAccessCode, newId, newReferralCode } from "../lib/ids";
-import type { Apartment, Client, DB, LogEntry, News, Payment, PaymentMethod, Reservation, Sale, Settings } from "./schema";
+import { addDays, tashkentDateTime, todayISO } from "../lib/dates.js";
+import { apartmentPrice, formatSom, percentOf } from "../lib/money.js";
+import { buildSchedule } from "../lib/schedule.js";
+import { newAccessCode, newId, newReferralCode } from "../lib/ids.js";
+import type { Apartment, Client, DB, LogEntry, News, Payment, PaymentMethod, Reservation, Sale, Settings } from "./schema.js";
 
 /** O'ylab topilgan firma va odamlar. Haqiqiy shaxslarga aloqasi yo'q. */
 export const DEMO_SETTINGS: Settings = {
@@ -11,6 +11,9 @@ export const DEMO_SETTINGS: Settings = {
   reserveDays: 3,
   pricePerM2: 7_000_000,
   referralDiscount: 5_000_000,
+  entrances: 2,
+  floors: 9,
+  perFloor: 4,
 };
 
 const BUYERS = [
@@ -42,26 +45,52 @@ function rng(seed: number) {
   };
 }
 
-export function buildApartments(): Apartment[] {
+/** Xonadon raqami: podyezd bo'yicha ketma-ket, pastki qavatdan yuqoriga. */
+export function apartmentNumber(entrance: number, floor: number, position: number, floors: number, perFloor: number): number {
+  return (entrance - 1) * floors * perFloor + (floor - 1) * perFloor + position;
+}
+
+/**
+ * Bino tuzilishiga ko'ra xonadonlar ro'yxati. Mavjud xonadonlar (o'sha podyezd/qavat/o'rinda)
+ * barcha ma'lumoti bilan saqlanadi, faqat raqami qayta hisoblanadi.
+ */
+export function buildApartments(entrances = 2, floors = 9, perFloor = 4, existing: Apartment[] = []): Apartment[] {
+  const key = (e: number, f: number, p: number) => `${e}-${f}-${p}`;
+  const old = new Map(existing.map((a) => [key(a.entrance, a.floor, a.position), a]));
   const list: Apartment[] = [];
-  for (let entrance = 1; entrance <= 2; entrance++)
-    for (let floor = 1; floor <= 9; floor++)
-      for (let position = 1; position <= 4; position++) {
-        const number = (entrance - 1) * 36 + (floor - 1) * 4 + position;
-        const l = LAYOUT[position - 1]!;
+  for (let entrance = 1; entrance <= entrances; entrance++)
+    for (let floor = 1; floor <= floors; floor++)
+      for (let position = 1; position <= perFloor; position++) {
+        const number = apartmentNumber(entrance, floor, position, floors, perFloor);
+        const prev = old.get(key(entrance, floor, position));
+        if (prev) {
+          list.push({ ...prev, number });
+          continue;
+        }
+        const l = LAYOUT[(position - 1) % LAYOUT.length]!;
         list.push({
-          id: `apt-${number}`, number, entrance, floor, position, rooms: l.rooms, area: l.area,
+          id: `apt-${entrance}-${floor}-${position}`, number, entrance, floor, position, rooms: l.rooms, area: l.area,
           customPrice: null, status: "free", reservationId: null, saleId: null,
         });
       }
   return list;
 }
 
+/** Namunasiz, toza ma'lumot: faqat bino va sozlamalar. */
+export function createEmpty(now: Date, settings: Settings = DEMO_SETTINGS): DB {
+  return {
+    app: "uy-sotish-namuna", version: 1, settings: { ...settings },
+    apartments: buildApartments(settings.entrances, settings.floors, settings.perFloor),
+    reservations: [], clients: [], sales: [], payments: [], news: [],
+    log: [{ id: newId(), at: now.toISOString(), actor: "system", action: "demo_reset", text: "Toza ma'lumot bilan boshlandi", apartmentId: null }],
+  };
+}
+
 /** Bugungi kunga nisbatan sanalar bilan namuna ma'lumoti. */
 export function createSeed(now: Date): DB {
   const today = todayISO(now);
   const settings = { ...DEMO_SETTINGS };
-  const apartments = buildApartments();
+  const apartments = buildApartments(settings.entrances, settings.floors, settings.perFloor);
   const rand = rng(7);
   const order = apartments.map((a) => a.id);
   for (let i = order.length - 1; i > 0; i--) {
@@ -105,6 +134,7 @@ export function createSeed(now: Date): DB {
     const sale: Sale = {
       id: newId(), apartmentId: apt.id, clientId: client.id, saleDate, basePrice, discount, price,
       downPayment, months, schedule, referrerClientId: referrer?.id ?? null, createdAt, actor: i % 3 === 0 ? "director" : "manager",
+      cancelled: null,
     };
     sales.push(sale);
     apt.status = "sold";

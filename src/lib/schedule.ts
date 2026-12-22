@@ -1,5 +1,5 @@
-import { addMonthsClamped } from "./dates";
-import { isMoney } from "./money";
+import { addMonthsClamped } from "./dates.js";
+import { isMoney } from "./money.js";
 
 export interface Installment {
   /** 0 — boshlang'ich to'lov, 1..n — oylik to'lovlar */
