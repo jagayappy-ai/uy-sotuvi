@@ -11,7 +11,8 @@ async function readJson<T>(path: string): Promise<Stored<T>> {
   const r = await get(path, { access: "private", useCache: false });
   if (!r || r.statusCode !== 200) return null;
   const text = await new Response(r.stream).text();
-  return { value: JSON.parse(text) as T, etag: r.blob.etag };
+  // get() zaif ETag (W/"...") qaytaradi, ifMatch esa oddiysini kutadi
+  return { value: JSON.parse(text) as T, etag: r.blob.etag.replace(/^W\//, "") };
 }
 
 function writeJson(path: string, value: unknown, etag?: string) {

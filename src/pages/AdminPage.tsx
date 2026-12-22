@@ -3,7 +3,7 @@ import { Link } from "react-router";
 import { useActor, useApp, useLoad } from "../context";
 import { PageHead } from "../components/Layout";
 import { Button, Empty, ErrorBox, Field, Loading, MoneyInput, OkBox, Section, StatusTag } from "../components/ui";
-import { UserError, type ApartmentView } from "../data/repository";
+import { UserError, type ApartmentView, type BuildingSummary } from "../data/repository";
 import type { Settings } from "../data/schema";
 import { downloadText } from "../lib/browser";
 import { todayISO } from "../lib/dates";
@@ -11,7 +11,7 @@ import { formatSom } from "../lib/money";
 import s from "./Admin.module.css";
 
 type Tab = "bino" | "xonadonlar" | "egalar" | "zaxira";
-const TABS: [Tab, string][] = [["bino", "Bino va narx"], ["xonadonlar", "Xonadonlar"], ["egalar", "Uy egalari"], ["zaxira", "Zaxira va tozalash"]];
+const TABS: [Tab, string][] = [["bino", "Domlar va narx"], ["xonadonlar", "Xonadonlar"], ["egalar", "Uy egalari"], ["zaxira", "Zaxira va tozalash"]];
 
 /** Amal bajarish: kutish, xato va muvaffaqiyat xabari. */
 function useRun() {
@@ -48,29 +48,24 @@ function BuildingTab() {
   const actor = useActor();
   const { repo } = useApp();
   const data = useLoad((r) => r.getSettings());
+  const blds = useLoad((r) => r.listBuildings());
   const [f, setF] = useState<Settings | null>(null);
-  const [st, setSt] = useState({ entrances: 0, floors: 0, perFloor: 0 });
   const a = useRun();
-  const b = useRun();
   useEffect(() => {
     // Faqat birinchi yuklanganda: fon yangilanishi yozilayotgan formani o'chirmasin
-    if (data.status === "ok" && !f) { setF(data.data); setSt({ entrances: data.data.entrances, floors: data.data.floors, perFloor: data.data.perFloor }); }
+    if (data.status === "ok" && !f) setF(data.data);
   }, [data, f]);
   if (data.status === "error") return <ErrorBox error={data.error} />;
   if (!f) return <Loading />;
-  const total = st.entrances * st.floors * st.perFloor;
-  const saveStructure = async () => {
-    if (await b.run(() => repo.updateStructure(actor, st), `Saqlandi: jami ${total} xonadon.`)) setF({ ...f, ...st });
-  };
-  const changed = data.status === "ok" && (st.entrances !== data.data.entrances || st.floors !== data.data.floors || st.perFloor !== data.data.perFloor);
   const num = (v: string) => Math.max(0, Math.floor(Number(v) || 0));
+  const sum = (k: "total" | "free" | "reserved" | "sold") => blds.status === "ok" ? blds.data.reduce((t, b) => t + b[k], 0) : 0;
 
   return (
     <>
-      <Section title="Firma, bino nomi va narx">
+      <Section title="Firma va narx">
         <form className={s.form} onSubmit={(e: FormEvent) => { e.preventDefault(); void a.run(() => repo.updateSettings(actor, f), "Saqlandi."); }}>
           <Field label="Firma nomi" id="a-firm"><input id="a-firm" value={f.firmName} onChange={(e) => setF({ ...f, firmName: e.target.value })} /></Field>
-          <Field label="Bino (dom) nomi" id="a-bld" hint="Masalan: Chinorzor, 3-bino"><input id="a-bld" value={f.buildingName} onChange={(e) => setF({ ...f, buildingName: e.target.value })} /></Field>
+          <Field label="Majmua (loyiha) nomi" id="a-bld" hint="Sarlavhada ko'rinadi. Masalan: Chinorzor turar-joy majmuasi"><input id="a-bld" value={f.buildingName} onChange={(e) => setF({ ...f, buildingName: e.target.value })} /></Field>
           <Field label="1 m² narxi, so'm" id="a-m2" hint="Sotilgan xonadonlar narxi o'zgarmaydi — faqat sotuvdagilar."><MoneyInput id="a-m2" value={f.pricePerM2} onChange={(n) => setF({ ...f, pricePerM2: n ?? 0 })} /></Field>
           <Field label="Band qilish muddati, kun" id="a-days"><input id="a-days" type="number" min={1} max={30} value={f.reserveDays} onChange={(e) => setF({ ...f, reserveDays: num(e.target.value) })} /></Field>
           <Field label="Tanish olib kelgani uchun chegirma, so'm" id="a-ref" hint="0 — chegirma yo'q"><MoneyInput id="a-ref" value={f.referralDiscount} onChange={(n) => setF({ ...f, referralDiscount: n ?? 0 })} /></Field>
@@ -78,41 +73,104 @@ function BuildingTab() {
           <div><Button type="submit" variant="primary" disabled={a.busy}>Saqlash</Button></div>
         </form>
       </Section>
-      <Section title="Bino tuzilishi">
-        <form className={s.form} onSubmit={(e: FormEvent) => { e.preventDefault(); void saveStructure(); }}>
-          <div className={s.three}>
-            <Field label="Podyezdlar" id="a-ent"><input id="a-ent" type="number" min={1} max={10} value={st.entrances} onChange={(e) => setSt({ ...st, entrances: num(e.target.value) })} /></Field>
-            <Field label="Qavatlar (etaj)" id="a-fl"><input id="a-fl" type="number" min={1} max={40} value={st.floors} onChange={(e) => setSt({ ...st, floors: num(e.target.value) })} /></Field>
-            <Field label="Qavatda xonadon" id="a-pf" hint="bitta podyezdda"><input id="a-pf" type="number" min={1} max={12} value={st.perFloor} onChange={(e) => setSt({ ...st, perFloor: num(e.target.value) })} /></Field>
+      <Section title="Domlar" aside={blds.status === "ok" ? <span className="small muted num">Jami {blds.data.length} dom · {sum("total")} xonadon · bo'sh {sum("free")} · band {sum("reserved")} · sotilgan {sum("sold")}</span> : undefined}>
+        {blds.status === "error" ? <ErrorBox error={blds.error} /> : blds.status !== "ok" ? <Loading /> : (
+          <div className={s.form}>
+            {blds.data.map((b) => <BuildingCard key={b.id} b={b} canDelete={blds.data.length > 1} />)}
           </div>
-          <p className={s.preview}>Jami: <b className="num">{total}</b> xonadon ({st.entrances} × {st.floors} × {st.perFloor}).</p>
-          {changed && <p className="small muted">Xonadon raqamlari qaytadan tartiblanadi (1-podyezd, 1-qavatdan boshlab). Sotilgan va band xonadonlar o'z joyida qoladi. Ular turgan qavat yoki podyezdni olib tashlab bo'lmaydi. Yangi xonadonlarning xona soni va maydonini "Xonadonlar" bo'limida to'g'rilang.</p>}
-          {b.box}
-          <div><Button type="submit" variant="primary" disabled={b.busy || !changed}>Tuzilishni saqlash</Button></div>
-        </form>
+        )}
       </Section>
+      <AddBuilding />
     </>
+  );
+}
+
+const numIn = (v: string) => Math.max(0, Math.floor(Number(v) || 0));
+
+function StructureFields({ id, st, set }: { id: string; st: { entrances: number; floors: number; perFloor: number }; set: (v: { entrances: number; floors: number; perFloor: number }) => void }) {
+  return (
+    <div className={s.three}>
+      <Field label="Podyezdlar" id={`${id}-ent`}><input id={`${id}-ent`} type="number" min={1} max={10} value={st.entrances} onChange={(e) => set({ ...st, entrances: numIn(e.target.value) })} /></Field>
+      <Field label="Qavatlar (etaj)" id={`${id}-fl`}><input id={`${id}-fl`} type="number" min={1} max={40} value={st.floors} onChange={(e) => set({ ...st, floors: numIn(e.target.value) })} /></Field>
+      <Field label="Qavatda xonadon" id={`${id}-pf`} hint="bitta podyezdda"><input id={`${id}-pf`} type="number" min={1} max={12} value={st.perFloor} onChange={(e) => set({ ...st, perFloor: numIn(e.target.value) })} /></Field>
+    </div>
+  );
+}
+
+function BuildingCard({ b, canDelete }: { b: BuildingSummary; canDelete: boolean }) {
+  const actor = useActor();
+  const { repo } = useApp();
+  const [name, setName] = useState(b.name);
+  const [st, setSt] = useState({ entrances: b.entrances, floors: b.floors, perFloor: b.perFloor });
+  const r = useRun();
+  const total = st.entrances * st.floors * st.perFloor;
+  const changed = st.entrances !== b.entrances || st.floors !== b.floors || st.perFloor !== b.perFloor;
+  const save = async () => {
+    if (name.trim() !== b.name && !(await r.run(() => repo.renameBuilding(actor, b.id, name), "Nom saqlandi."))) return;
+    if (changed) await r.run(() => repo.updateStructure(actor, { buildingId: b.id, ...st }), `Saqlandi: ${b.name}da jami ${total} xonadon.`);
+  };
+  const del = () => {
+    if (window.confirm(`"${b.name}" va undagi ${b.total} ta bo'sh xonadon o'chiriladi. Davom etasizmi?`)) void r.run(() => repo.deleteBuilding(actor, b.id), "Dom o'chirildi.");
+  };
+  return (
+    <form className={s.form} style={{ border: "1px solid var(--line, #ddd)", borderRadius: 8, padding: 12 }} onSubmit={(e: FormEvent) => { e.preventDefault(); void save(); }}>
+      <Field label="Dom nomi" id={`n-${b.id}`}><input id={`n-${b.id}`} value={name} onChange={(e) => setName(e.target.value)} /></Field>
+      <p className="small num"><b>{b.total}</b> xonadon · bo'sh <b>{b.free}</b> · band <b>{b.reserved}</b> · sotilgan <b>{b.sold}</b></p>
+      <StructureFields id={`s-${b.id}`} st={st} set={setSt} />
+      {changed && <p className="small muted">Yangi tuzilish: <b className="num">{total}</b> xonadon. Raqamlar qaytadan tartiblanadi. Sotilgan va band xonadonlar turgan qavat yoki podyezdni olib tashlab bo'lmaydi.</p>}
+      {r.box}
+      <div className={s.row}>
+        <Button type="submit" variant="primary" disabled={r.busy || (!changed && name.trim() === b.name)}>Saqlash</Button>
+        {canDelete && <Button type="button" variant="danger" disabled={r.busy} onClick={del}>Domni o'chirish</Button>}
+      </div>
+    </form>
+  );
+}
+
+function AddBuilding() {
+  const actor = useActor();
+  const { repo } = useApp();
+  const [name, setName] = useState("");
+  const [st, setSt] = useState({ entrances: 2, floors: 9, perFloor: 4 });
+  const r = useRun();
+  const total = st.entrances * st.floors * st.perFloor;
+  return (
+    <Section title="Yangi dom qo'shish">
+      <form className={s.form} onSubmit={async (e: FormEvent) => { e.preventDefault(); if (await r.run(() => repo.addBuilding(actor, { name, ...st }), `"${name.trim()}" qo'shildi: ${total} xonadon.`)) setName(""); }}>
+        <Field label="Dom nomi" id="nb-name" hint="Masalan: 2-dom yoki B blok"><input id="nb-name" value={name} onChange={(e) => setName(e.target.value)} /></Field>
+        <StructureFields id="nb" st={st} set={setSt} />
+        <p className={s.preview}>Jami: <b className="num">{total}</b> xonadon ({st.entrances} × {st.floors} × {st.perFloor}). Xona soni va maydonini keyin "Xonadonlar" bo'limida to'g'rilang.</p>
+        {r.box}
+        <div><Button type="submit" variant="primary" disabled={r.busy || !name.trim()}>Dom qo'shish</Button></div>
+      </form>
+    </Section>
   );
 }
 
 function ApartmentsTab() {
   const data = useLoad((r) => r.listApartments());
   const [q, setQ] = useState("");
+  const [bf, setBf] = useState("");
   const [edit, setEdit] = useState<string | null>(null);
   if (data.status === "loading") return <Loading />;
   if (data.status === "error") return <ErrorBox error={data.error} />;
-  const list = [...data.data].sort((a, b) => a.number - b.number).filter((a) => !q || String(a.number).startsWith(q.trim()) || (a.clientName ?? "").toLowerCase().includes(q.trim().toLowerCase()));
+  const doms = [...new Map(data.data.map((a) => [a.buildingId, a.buildingName])).entries()];
+  const list = [...data.data].sort((a, b) => a.buildingId.localeCompare(b.buildingId, undefined, { numeric: true }) || a.number - b.number).filter((a) => !bf || a.buildingId === bf).filter((a) => !q || String(a.number).startsWith(q.trim()) || (a.clientName ?? "").toLowerCase().includes(q.trim().toLowerCase()));
   return (
     <Section title="Xonadonlar" aside={<span className="small muted">Raqam, xonalar soni va maydonni qo'lda to'g'rilang. Narx — bino sxemasidagi yon panelda.</span>}>
-      <div style={{ maxWidth: 300 }}><Field label="Qidirish" id="ap-q" hint="Xonadon raqami yoki egasining ismi"><input id="ap-q" type="search" value={q} onChange={(e) => setQ(e.target.value)} /></Field></div>
+      <div className={s.row}>
+        <div style={{ maxWidth: 300 }}><Field label="Qidirish" id="ap-q" hint="Xonadon raqami yoki egasining ismi"><input id="ap-q" type="search" value={q} onChange={(e) => setQ(e.target.value)} /></Field></div>
+        {doms.length > 1 && <div style={{ maxWidth: 220 }}><Field label="Dom" id="ap-b"><select id="ap-b" value={bf} onChange={(e) => setBf(e.target.value)}><option value="">Hammasi</option>{doms.map(([id, n]) => <option key={id} value={id}>{n}</option>)}</select></Field></div>}
+      </div>
       {list.length === 0 ? <Empty>Topilmadi.</Empty> : (
         <div className="tableWrap">
           <table className="table">
-            <thead><tr><th>№</th><th>Joyi</th><th className="r">Xona</th><th className="r">Maydon, m²</th><th className="r">Narx</th><th>Holat</th><th>Egasi</th><th></th></tr></thead>
+            <thead><tr><th>№</th><th>Dom</th><th>Joyi</th><th className="r">Xona</th><th className="r">Maydon, m²</th><th className="r">Narx</th><th>Holat</th><th>Egasi</th><th></th></tr></thead>
             <tbody>
               {list.map((a) => edit === a.id ? <EditRow key={a.id} a={a} onDone={() => setEdit(null)} /> : (
                 <tr key={a.id}>
                   <td className="num"><b>{a.number}</b></td>
+                  <td className="small">{a.buildingName}</td>
                   <td className="small num">{a.entrance}-pod., {a.floor}-qavat</td>
                   <td className="r num">{a.rooms}</td>
                   <td className="r num">{a.area}</td>
@@ -144,6 +202,7 @@ function EditRow({ a, onDone }: { a: ApartmentView; onDone: () => void }) {
   return (
     <tr className={s.editRow}>
       <td><input aria-label="Raqam" className={s.cellInput} inputMode="numeric" value={number} onChange={(e) => setNumber(e.target.value)} /></td>
+      <td className="small">{a.buildingName}</td>
       <td className="small num">{a.entrance}-pod., {a.floor}-qavat</td>
       <td className="r"><input aria-label="Xonalar" className={s.cellInput} type="number" min={1} max={6} value={rooms} onChange={(e) => setRooms(e.target.value)} /></td>
       <td className="r"><input aria-label="Maydon" className={s.cellInput} inputMode="decimal" value={area} onChange={(e) => setArea(e.target.value)} /></td>

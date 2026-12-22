@@ -8,14 +8,14 @@ import { buildSchedule } from "../lib/schedule.js";
 import {
   ConflictError, ForbiddenError, UserError,
   type ApartmentView, type BuyerView, type ClientDetail, type ClientSummary, type Dashboard,
-  type Debtor, type ReferralCheck, type Repository, type SaleDetail,
+  type BuildingSummary, type Debtor, type ReferralCheck, type Repository, type SaleDetail,
 } from "./repository.js";
 import {
-  apartmentEditInput, clientEditInput, structureInput, cancelReason, dbSchema, METHOD_LABEL, newsInput, paymentInput, reserveInput, sellInput, settingsSchema,
+  apartmentEditInput, buildingInput, clientEditInput, structureInput, cancelReason, dbSchema, METHOD_LABEL, newsInput, paymentInput, reserveInput, sellInput, settingsSchema,
   positiveMoney,
   type Actor, type Apartment, type DB, type LogEntry, type News, type NewsInput, type Payment,
   type PaymentInput, type Reservation, type ReserveInput, type Sale, type SellInput, type Settings,
-  type ApartmentEditInput, type ClientEditInput, type StructureInput,
+  type ApartmentEditInput, type Building, type BuildingInput, type ClientEditInput, type StructureInput,
 } from "./schema.js";
 import { buildApartments, createEmpty, createSeed } from "./seed.js";
 import type { KeyValueStore } from "./store.js";
@@ -176,12 +176,13 @@ export class LocalRepository implements Repository {
 
   async listApartments(): Promise<ApartmentView[]> {
     const db = this.load();
+    const bName = new Map(db.buildings.map((b) => [b.id, b.name]));
     return db.apartments.map((a) => {
       const sale = a.saleId ? db.sales.find((s) => s.id === a.saleId) ?? null : null;
       const reservation = a.reservationId ? db.reservations.find((r) => r.id === a.reservationId) ?? null : null;
       const client = sale ? db.clients.find((c) => c.id === sale.clientId) ?? null : null;
       return {
-        ...a, price: sale ? sale.price : priceOf(a, db.settings), sale, reservation,
+        ...a, buildingName: bName.get(a.buildingId) ?? "", price: sale ? sale.price : priceOf(a, db.settings), sale, reservation,
         clientName: client?.name ?? reservation?.clientName ?? null, clientId: client?.id ?? null,
       };
     });
@@ -464,11 +465,11 @@ export class LocalRepository implements Repository {
     const apt = sale ? this.apt(db, sale.apartmentId) : null;
     return {
       firmName: db.settings.firmName,
-      buildingName: db.settings.buildingName,
+      buildingName: (apt && db.buildings.find((b) => b.id === apt.buildingId)?.name) || db.settings.buildingName,
       clientName: client.name,
       referralCode: client.referralCode,
       referralDiscount: db.settings.referralDiscount,
-      apartment: apt ? { number: apt.number, entrance: apt.entrance, floor: apt.floor, rooms: apt.rooms, area: apt.area } : null,
+      apartment: apt ? { buildingId: apt.buildingId, number: apt.number, entrance: apt.entrance, floor: apt.floor, rooms: apt.rooms, area: apt.area } : null,
       price: sale?.price ?? 0,
       ledger: sale ? this.ledgerOf(db, sale) : null,
       payments: sale
@@ -491,21 +492,80 @@ export class LocalRepository implements Repository {
 
   // ——— admin ———
 
+  private building(db: DB, id: string): Building {
+    const b = db.buildings.find((x) => x.id === id);
+    if (!b) throw new UserError("Dom topilmadi");
+    return b;
+  }
+
+  async listBuildings(): Promise<BuildingSummary[]> {
+    const db = this.load();
+    return db.buildings.map((b) => {
+      const list = db.apartments.filter((a) => a.buildingId === b.id);
+      const n = (st: Apartment["status"]) => list.filter((a) => a.status === st).length;
+      return { ...b, total: list.length, free: n("free"), reserved: n("reserved"), sold: n("sold") };
+    });
+  }
+
+  async addBuilding(actor: Actor, input: BuildingInput): Promise<Building> {
+    requireDirector(actor);
+    const v = parse(buildingInput, input);
+    return this.mutate((db) => {
+      if (db.buildings.length >= 50) throw new UserError("Ko'pi bilan 50 ta dom");
+      if (db.buildings.some((b) => b.name.toLowerCase() === v.name.toLowerCase())) throw new ConflictError(`"${v.name}" nomli dom bor`);
+      let i = db.buildings.length + 1;
+      while (db.buildings.some((b) => b.id === `b${i}`)) i++;
+      const b: Building = { id: `b${i}`, ...v };
+      db.buildings.push(b);
+      db.apartments.push(...buildApartments(v.entrances, v.floors, v.perFloor, [], b.id));
+      this.log(db, actor, "structure", `Yangi dom: ${b.name} — ${v.entrances} podyezd, ${v.floors} qavat, qavatda ${v.perFloor}. ${v.entrances * v.floors * v.perFloor} xonadon.`);
+      return b;
+    });
+  }
+
+  async renameBuilding(actor: Actor, buildingId: string, name: string) {
+    requireDirector(actor);
+    const v = parse(buildingInput.shape.name, name);
+    this.mutate((db) => {
+      const b = this.building(db, buildingId);
+      if (db.buildings.some((x) => x.id !== b.id && x.name.toLowerCase() === v.toLowerCase())) throw new ConflictError(`"${v}" nomli dom bor`);
+      this.log(db, actor, "structure", `Dom nomi: ${b.name} → ${v}`);
+      b.name = v;
+    });
+  }
+
+  async deleteBuilding(actor: Actor, buildingId: string) {
+    requireDirector(actor);
+    this.mutate((db) => {
+      const b = this.building(db, buildingId);
+      if (db.buildings.length === 1) throw new ConflictError("Oxirgi domni o'chirib bo'lmaydi");
+      const list = db.apartments.filter((a) => a.buildingId === b.id);
+      const busy = list.filter((a) => a.status !== "free" || db.sales.some((s) => s.apartmentId === a.id) || db.reservations.some((r) => r.apartmentId === a.id));
+      if (busy.length) throw new ConflictError(`O'chirib bo'lmaydi: ${b.name}da ${busy.length} ta xonadon sotilgan, band yoki tarixi bor.`);
+      db.apartments = db.apartments.filter((a) => a.buildingId !== b.id);
+      db.buildings = db.buildings.filter((x) => x.id !== b.id);
+      this.log(db, actor, "structure", `Dom o'chirildi: ${b.name} (${list.length} xonadon)`);
+    });
+  }
+
   async updateStructure(actor: Actor, input: StructureInput) {
     requireDirector(actor);
     const v = parse(structureInput, input);
     this.mutate((db) => {
-      const removed = db.apartments.filter((a) => a.entrance > v.entrances || a.floor > v.floors || a.position > v.perFloor);
+      const bld = this.building(db, v.buildingId);
+      const mine = db.apartments.filter((a) => a.buildingId === bld.id);
+      const removed = mine.filter((a) => a.entrance > v.entrances || a.floor > v.floors || a.position > v.perFloor);
       const busy = removed.filter((a) => a.status !== "free" || db.sales.some((s) => s.apartmentId === a.id));
       if (busy.length)
         throw new ConflictError(
           `Kamaytirib bo'lmaydi: ${busy.map((a) => `№${a.number}`).slice(0, 8).join(", ")}${busy.length > 8 ? " va boshqalar" : ""} sotilgan, band yoki sotuv tarixi bor.`,
         );
-      const s = db.settings;
-      const prev = `${s.entrances} podyezd, ${s.floors} qavat, qavatda ${s.perFloor}`;
-      db.apartments = buildApartments(v.entrances, v.floors, v.perFloor, db.apartments);
-      db.settings = { ...s, ...v };
-      this.log(db, actor, "structure", `Bino tuzilishi: ${prev} → ${v.entrances} podyezd, ${v.floors} qavat, qavatda ${v.perFloor}. Jami ${db.apartments.length} xonadon, raqamlar qayta hisoblandi.`);
+      const prev = `${bld.entrances} podyezd, ${bld.floors} qavat, qavatda ${bld.perFloor}`;
+      const rebuilt = buildApartments(v.entrances, v.floors, v.perFloor, mine, bld.id);
+      db.apartments = [...db.apartments.filter((a) => a.buildingId !== bld.id), ...rebuilt];
+      Object.assign(bld, { entrances: v.entrances, floors: v.floors, perFloor: v.perFloor });
+      if (bld.id === "b1") db.settings = { ...db.settings, entrances: v.entrances, floors: v.floors, perFloor: v.perFloor };
+      this.log(db, actor, "structure", `${bld.name} tuzilishi: ${prev} → ${v.entrances} podyezd, ${v.floors} qavat, qavatda ${v.perFloor}. Jami ${rebuilt.length} xonadon, raqamlar qayta hisoblandi.`);
     });
   }
 
@@ -514,7 +574,7 @@ export class LocalRepository implements Repository {
     const v = parse(apartmentEditInput, input);
     this.mutate((db) => {
       const a = this.apt(db, apartmentId);
-      if (db.apartments.some((x) => x.id !== a.id && x.number === v.number)) throw new ConflictError(`№${v.number} raqam boshqa xonadonda bor`);
+      if (db.apartments.some((x) => x.id !== a.id && x.buildingId === a.buildingId && x.number === v.number)) throw new ConflictError(`№${v.number} raqam boshqa xonadonda bor`);
       const before = `№${a.number}, ${a.rooms} xona, ${a.area} m²`;
       a.number = v.number;
       a.rooms = v.rooms;

@@ -1,6 +1,6 @@
 import type { Ledger } from "../lib/ledger.js";
 import type {
-  Actor, Apartment, ApartmentEditInput, Client, ClientEditInput, StructureInput, LogEntry, News, NewsInput, Payment, PaymentInput,
+  Actor, Apartment, ApartmentEditInput, Building, BuildingInput, Client, ClientEditInput, StructureInput, LogEntry, News, NewsInput, Payment, PaymentInput,
   ReserveInput, Reservation, Sale, SellInput, Settings,
 } from "./schema.js";
 
@@ -25,11 +25,20 @@ export class ForbiddenError extends UserError {
 }
 
 export interface ApartmentView extends Apartment {
+  buildingName: string;
   price: number;
   reservation: Reservation | null;
   sale: Sale | null;
   clientName: string | null;
   clientId: string | null;
+}
+
+/** Dom va undagi xonadonlar soni. */
+export interface BuildingSummary extends Building {
+  total: number;
+  free: number;
+  reserved: number;
+  sold: number;
 }
 
 export interface ClientSummary {
@@ -85,7 +94,7 @@ export interface BuyerView {
   clientName: string;
   referralCode: string;
   referralDiscount: number;
-  apartment: Pick<Apartment, "number" | "entrance" | "floor" | "rooms" | "area"> | null;
+  apartment: Pick<Apartment, "buildingId" | "number" | "entrance" | "floor" | "rooms" | "area"> | null;
   price: number;
   ledger: Ledger | null;
   payments: Pick<Payment, "id" | "amount" | "date" | "method">[];
@@ -129,6 +138,10 @@ export interface Repository {
   getDemoBuyerCode(): Promise<string | null>;
 
   // ——— admin ———
+  listBuildings(): Promise<BuildingSummary[]>;
+  addBuilding(actor: Actor, input: BuildingInput): Promise<Building>;
+  renameBuilding(actor: Actor, buildingId: string, name: string): Promise<void>;
+  deleteBuilding(actor: Actor, buildingId: string): Promise<void>;
   updateStructure(actor: Actor, input: StructureInput): Promise<void>;
   updateApartment(actor: Actor, apartmentId: string, input: ApartmentEditInput): Promise<void>;
   updateClient(actor: Actor, clientId: string, input: ClientEditInput): Promise<void>;

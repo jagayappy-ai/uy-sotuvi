@@ -19,11 +19,13 @@ function matches(a: ApartmentView, f: Filter) {
 }
 
 export function BuildingPage() {
-  const data = useLoad(async (r) => ({ list: await r.listApartments(), st: await r.getSettings() }));
+  const data = useLoad(async (r) => ({ all: await r.listApartments(), blds: await r.listBuildings() }));
   const [f, setF] = useState<Filter>(EMPTY);
   const [params, setParams] = useSearchParams();
   const selectedId = params.get("x");
-  const select = (id: string | null) => setParams(id ? { x: id } : {}, { replace: true });
+  const domParam = params.get("d");
+  const select = (id: string | null) => setParams(() => { const p = new URLSearchParams(); if (domParam) p.set("d", domParam); if (id) p.set("x", id); return p; }, { replace: true });
+  const pickDom = (d: string) => { setF(EMPTY); setParams({ d }, { replace: true }); };
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && select(null);
@@ -33,7 +35,9 @@ export function BuildingPage() {
 
   if (data.status === "loading") return <Loading />;
   if (data.status === "error") return <ErrorBox error={data.error} />;
-  const { list, st } = data.data;
+  const { all, blds } = data.data;
+  const st = blds.find((b) => b.id === domParam) ?? blds[0]!;
+  const list = all.filter((a) => a.buildingId === st.id);
   const floorsDesc = Array.from({ length: st.floors }, (_, i) => st.floors - i);
   const entrances = Array.from({ length: st.entrances }, (_, i) => i + 1);
   const roomOptions = [...new Set(list.map((a) => a.rooms))].sort((a, b) => a - b);
@@ -46,8 +50,17 @@ export function BuildingPage() {
     <>
       <PageHead
         title="Bino sxemasi"
-        sub={`${st.buildingName} · ${st.floors} qavat, ${st.entrances} podyezd · ${list.length} xonadon · sotilgan ${count("sold")} · band ${count("reserved")} · bo'sh ${count("free")}`}
+        sub={`${st.name} · ${st.floors} qavat, ${st.entrances} podyezd · ${list.length} xonadon · sotilgan ${count("sold")} · band ${count("reserved")} · bo'sh ${count("free")}`}
       />
+      {blds.length > 1 && (
+        <div className={s.legend} role="tablist" aria-label="Domlar">
+          {blds.map((b) => (
+            <Button key={b.id} size="small" variant={b.id === st.id ? "primary" : "quiet"} aria-selected={b.id === st.id} role="tab" onClick={() => pickDom(b.id)}>
+              {b.name} <span className="num">· bo'sh {b.free}/{b.total}</span>
+            </Button>
+          ))}
+        </div>
+      )}
       <div className={s.filters} role="search">
         <Field label="Xonalar" id="f-rooms">
           <select id="f-rooms" value={f.rooms} onChange={(e) => setF({ ...f, rooms: e.target.value })}>

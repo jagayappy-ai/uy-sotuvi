@@ -34,8 +34,18 @@ export const settingsSchema = z.object({
 });
 export type Settings = z.infer<typeof settingsSchema>;
 
+export const buildingSchema = z.object({
+  id,
+  name: z.string().trim().min(1, "Dom nomi kerak").max(80, "Nom juda uzun"),
+  entrances: z.number().int().min(1).max(10),
+  floors: z.number().int().min(1).max(40),
+  perFloor: z.number().int().min(1).max(12),
+});
+export type Building = z.infer<typeof buildingSchema>;
+
 export const apartmentSchema = z.object({
   id,
+  buildingId: id.default("b1"),
   number: z.number().int().min(1),
   entrance: z.number().int().min(1).max(10),
   floor: z.number().int().min(1).max(40),
@@ -136,11 +146,22 @@ export const logSchema = z.object({
 });
 export type LogEntry = z.infer<typeof logSchema>;
 
-export const dbSchema = z
+/** Eski (bitta binoli) ma'lumotni ko'p domli ko'rinishga o'tkazadi. */
+function migrateDb(raw: unknown): unknown {
+  if (!raw || typeof raw !== "object" || Array.isArray((raw as { buildings?: unknown }).buildings)) return raw;
+  const st = (raw as { settings?: Partial<Settings> }).settings ?? {};
+  return {
+    ...raw,
+    buildings: [{ id: "b1", name: st.buildingName || "1-dom", entrances: st.entrances ?? 2, floors: st.floors ?? 9, perFloor: st.perFloor ?? 4 }],
+  };
+}
+
+const dbObject = z
   .object({
     app: z.literal("uy-sotish-namuna"),
     version: z.literal(1),
     settings: settingsSchema,
+    buildings: z.array(buildingSchema).min(1, "Kamida bitta dom kerak").max(50),
     apartments: z.array(apartmentSchema).min(1).max(2000),
     reservations: z.array(reservationSchema),
     clients: z.array(clientSchema),
@@ -160,7 +181,10 @@ export const dbSchema = z
     unique("To'lovlar", db.payments.map((p) => p.id));
     // Bitta xonadon faqat bir marta sotiladi (bekor qilingan sotuvlar hisobga olinmaydi)
     unique("Sotuvdagi xonadonlar", db.sales.filter((s) => !s.cancelled).map((s) => s.apartmentId));
-    unique("Xonadon raqamlari", db.apartments.map((a) => String(a.number)));
+    unique("Domlar", db.buildings.map((b) => b.id));
+    const bIds = new Set(db.buildings.map((b) => b.id));
+    for (const a of db.apartments) if (!bIds.has(a.buildingId)) fail(`${a.number}-xonadon: dom topilmadi`);
+    unique("Xonadon raqamlari", db.apartments.map((a) => `${a.buildingId}:${a.number}`));
     unique("Mijoz telefonlari", db.clients.map((c) => c.phone));
     unique("Xaridor kodlari", db.clients.map((c) => c.accessCode));
     const apt = new Map(db.apartments.map((a) => [a.id, a]));
@@ -178,7 +202,8 @@ export const dbSchema = z
     for (const a of db.apartments) if (a.status === "sold" && !(a.saleId && sales.has(a.saleId) && !sales.get(a.saleId)!.cancelled)) fail(`${a.number}-xonadon: sotuv topilmadi`);
     for (const p of db.payments) if (!sales.has(p.saleId)) fail("To'lov mavjud bo'lmagan sotuvga bog'langan");
   });
-export type DB = z.infer<typeof dbSchema>;
+export const dbSchema = z.preprocess(migrateDb, dbObject);
+export type DB = z.infer<typeof dbObject>;
 
 // ——— Kiritish shakllari ———
 
@@ -222,6 +247,7 @@ export const newsInput = z.object({
 export type NewsInput = z.input<typeof newsInput>;
 
 export const structureInput = z.object({
+  buildingId: id.default("b1"),
   entrances: z.number().int().min(1, "Kamida 1 podyezd").max(10, "Ko'pi bilan 10 podyezd"),
   floors: z.number().int().min(1, "Kamida 1 qavat").max(40, "Ko'pi bilan 40 qavat"),
   perFloor: z.number().int().min(1, "Qavatda kamida 1 xonadon").max(12, "Qavatda ko'pi bilan 12 xonadon"),
@@ -237,3 +263,11 @@ export type ApartmentEditInput = z.input<typeof apartmentEditInput>;
 
 export const clientEditInput = z.object({ name, phone });
 export type ClientEditInput = z.input<typeof clientEditInput>;
+
+export const buildingInput = z.object({
+  name: z.string().trim().min(1, "Dom nomini yozing").max(80, "Nom juda uzun"),
+  entrances: z.number().int().min(1, "Kamida 1 podyezd").max(10, "Ko'pi bilan 10 podyezd"),
+  floors: z.number().int().min(1, "Kamida 1 qavat").max(40, "Ko'pi bilan 40 qavat"),
+  perFloor: z.number().int().min(1, "Qavatda kamida 1 xonadon").max(12, "Qavatda ko'pi bilan 12 xonadon"),
+});
+export type BuildingInput = z.input<typeof buildingInput>;

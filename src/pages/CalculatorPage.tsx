@@ -89,8 +89,8 @@ export function CalculatorPage() {
           <Field label="Xonadon" id="c-apt" hint={apt?.status === "reserved" ? `Band: ${apt.clientName}. Faqat shu mijozga sotiladi.` : undefined}>
             <select id="c-apt" value={aptId} onChange={(e) => { setParams(e.target.value ? { xonadon: e.target.value } : {}); setRef(null); setDone(null); }}>
               <option value="">— xonadonsiz, narxni o'zim yozaman —</option>
-              {apts.data.filter((a) => a.status !== "sold").sort((a, b) => a.number - b.number).map((a) => (
-                <option key={a.id} value={a.id}>№{a.number} · {a.rooms} xona · {a.area} m² · {formatSom(a.price)}{a.status === "reserved" ? " · band" : ""}</option>
+              {apts.data.filter((a) => a.status !== "sold").sort((a, b) => a.buildingId.localeCompare(b.buildingId, undefined, { numeric: true }) || a.number - b.number).map((a) => (
+                <option key={a.id} value={a.id}>{a.buildingName} · №{a.number} · {a.rooms} xona · {a.area} m² · {formatSom(a.price)}{a.status === "reserved" ? " · band" : ""}</option>
               ))}
             </select>
           </Field>

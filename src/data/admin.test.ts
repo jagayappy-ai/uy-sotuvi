@@ -80,3 +80,46 @@ describe("eski zaxira fayl", () => {
     expect((await repo.getSettings()).floors).toBe(9);
   });
 });
+
+describe("bir nechta dom", () => {
+  it("dom qo'shish, tuzilish, nom, o'chirish", async () => {
+    await repo.startEmpty("director");
+    const b = await repo.addBuilding("director", { name: "2-dom", entrances: 1, floors: 5, perFloor: 3 });
+    let bl = await repo.listBuildings();
+    expect(bl).toHaveLength(2);
+    expect(bl[1]).toMatchObject({ id: b.id, total: 15, free: 15, sold: 0 });
+    // Raqamlar har domda 1 dan boshlanadi
+    const apts = (await repo.listApartments()).filter((a) => a.buildingId === b.id);
+    expect(Math.min(...apts.map((a) => a.number))).toBe(1);
+    expect(apts[0]!.buildingName).toBe("2-dom");
+    // Bir domning tuzilishi boshqasiga tegmaydi
+    const before = bl[0]!.total;
+    await repo.updateStructure("director", { buildingId: b.id, entrances: 2, floors: 5, perFloor: 3 });
+    bl = await repo.listBuildings();
+    expect([bl[0]!.total, bl[1]!.total]).toEqual([before, 30]);
+    await repo.renameBuilding("director", b.id, "Yangi dom");
+    expect((await repo.listBuildings())[1]!.name).toBe("Yangi dom");
+    await expect(repo.addBuilding("director", { name: "yangi DOM", entrances: 1, floors: 1, perFloor: 1 })).rejects.toBeInstanceOf(ConflictError);
+    // Sotilgan xonadoni bor domni o'chirib bo'lmaydi
+    await repo.sell("director", { ...sellBase, apartmentId: apts[0]!.id });
+    await expect(repo.deleteBuilding("director", b.id)).rejects.toBeInstanceOf(ConflictError);
+    expect((await repo.listBuildings())[1]!.sold).toBe(1);
+    await expect(repo.addBuilding("manager", { name: "X", entrances: 1, floors: 1, perFloor: 1 })).rejects.toBeInstanceOf(ForbiddenError);
+  });
+  it("bo'sh domni o'chirish, oxirgisini emas", async () => {
+    await repo.startEmpty("director");
+    const b = await repo.addBuilding("director", { name: "B", entrances: 1, floors: 2, perFloor: 2 });
+    await repo.deleteBuilding("director", b.id);
+    expect(await repo.listBuildings()).toHaveLength(1);
+    await expect(repo.deleteBuilding("director", "b1")).rejects.toBeInstanceOf(ConflictError);
+  });
+  it("eski (bitta binoli) zaxira o'qiladi", async () => {
+    const old = JSON.parse(await repo.exportBackup("director"));
+    delete old.buildings;
+    for (const a of old.apartments) delete a.buildingId;
+    await repo.importBackup("director", JSON.stringify(old));
+    const bl = await repo.listBuildings();
+    expect(bl).toHaveLength(1);
+    expect(bl[0]!.total).toBe(old.apartments.length);
+  });
+});

@@ -45,6 +45,10 @@ function rng(seed: number) {
   };
 }
 
+export function firstBuilding(s: Settings) {
+  return { id: "b1", name: s.buildingName, entrances: s.entrances, floors: s.floors, perFloor: s.perFloor };
+}
+
 /** Xonadon raqami: podyezd bo'yicha ketma-ket, pastki qavatdan yuqoriga. */
 export function apartmentNumber(entrance: number, floor: number, position: number, floors: number, perFloor: number): number {
   return (entrance - 1) * floors * perFloor + (floor - 1) * perFloor + position;
@@ -54,7 +58,7 @@ export function apartmentNumber(entrance: number, floor: number, position: numbe
  * Bino tuzilishiga ko'ra xonadonlar ro'yxati. Mavjud xonadonlar (o'sha podyezd/qavat/o'rinda)
  * barcha ma'lumoti bilan saqlanadi, faqat raqami qayta hisoblanadi.
  */
-export function buildApartments(entrances = 2, floors = 9, perFloor = 4, existing: Apartment[] = []): Apartment[] {
+export function buildApartments(entrances = 2, floors = 9, perFloor = 4, existing: Apartment[] = [], buildingId = "b1"): Apartment[] {
   const key = (e: number, f: number, p: number) => `${e}-${f}-${p}`;
   const old = new Map(existing.map((a) => [key(a.entrance, a.floor, a.position), a]));
   const list: Apartment[] = [];
@@ -69,7 +73,7 @@ export function buildApartments(entrances = 2, floors = 9, perFloor = 4, existin
         }
         const l = LAYOUT[(position - 1) % LAYOUT.length]!;
         list.push({
-          id: `apt-${entrance}-${floor}-${position}`, number, entrance, floor, position, rooms: l.rooms, area: l.area,
+          id: buildingId === "b1" ? `apt-${entrance}-${floor}-${position}` : `apt-${buildingId}-${entrance}-${floor}-${position}`, buildingId, number, entrance, floor, position, rooms: l.rooms, area: l.area,
           customPrice: null, status: "free", reservationId: null, saleId: null,
         });
       }
@@ -79,7 +83,7 @@ export function buildApartments(entrances = 2, floors = 9, perFloor = 4, existin
 /** Namunasiz, toza ma'lumot: faqat bino va sozlamalar. */
 export function createEmpty(now: Date, settings: Settings = DEMO_SETTINGS): DB {
   return {
-    app: "uy-sotish-namuna", version: 1, settings: { ...settings },
+    app: "uy-sotish-namuna", version: 1, settings: { ...settings }, buildings: [firstBuilding(settings)],
     apartments: buildApartments(settings.entrances, settings.floors, settings.perFloor),
     reservations: [], clients: [], sales: [], payments: [], news: [],
     log: [{ id: newId(), at: now.toISOString(), actor: "system", action: "demo_reset", text: "Toza ma'lumot bilan boshlandi", apartmentId: null }],
@@ -205,5 +209,5 @@ export function createSeed(now: Date): DB {
   addLog(now.toISOString(), "system", "demo_reset", "Namuna ma'lumoti yaratildi", null);
   log.sort((a, b) => a.at.localeCompare(b.at));
 
-  return { app: "uy-sotish-namuna", version: 1, settings, apartments, reservations, clients, sales, payments, news, log };
+  return { app: "uy-sotish-namuna", version: 1, settings, buildings: [firstBuilding(settings)], apartments, reservations, clients, sales, payments, news, log };
 }

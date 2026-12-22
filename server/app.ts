@@ -16,11 +16,11 @@ export interface AppDeps {
 const ACTOR_METHODS = new Set([
   "updateSettings", "setApartmentPrice", "reserve", "cancelReservation", "sell", "addPayment", "cancelPayment",
   "getDashboard", "addNews", "listLog", "exportBackup", "importBackup", "resetDemo",
-  "updateStructure", "updateApartment", "updateClient", "cancelSale", "startEmpty",
+  "addBuilding", "renameBuilding", "deleteBuilding", "updateStructure", "updateApartment", "updateClient", "cancelSale", "startEmpty",
 ]);
 /** Kirgan xodim uchun, actor kerak emas. */
 const STAFF_METHODS = new Set([
-  "getSettings", "listApartments", "getApartmentHistory", "checkReferralCode", "listClients",
+  "getSettings", "listBuildings", "listApartments", "getApartmentHistory", "checkReferralCode", "listClients",
   "getClientDetail", "listDebtors", "listNews", "getDemoBuyerCode",
 ]);
 /** Hamma uchun ochiq: xaridor sahifasi faqat uzun maxfiy kod bilan. */
