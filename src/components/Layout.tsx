@@ -1,6 +1,7 @@
 import { NavLink, Outlet, useNavigate } from "react-router";
 import { useApp, useLoad } from "../context";
 import { DATA_MODE } from "../data";
+import { IS_ADMIN_APP } from "../appMode";
 import { Button } from "./ui";
 import s from "./Layout.module.css";
 import type { ReactNode } from "react";
@@ -14,7 +15,10 @@ export function Layout() {
   const { role, logout } = useApp();
   const nav = useNavigate();
   const st = useLoad((r) => r.getSettings());
-  const links: [string, string, boolean][] = [
+  const links: [string, string, boolean][] = IS_ADMIN_APP ? [
+    ["/", "Admin panel", true],
+    ["/jurnal", "Jurnal", true],
+  ] : [
     ["/", "Bino", true],
     ["/kalkulyator", "Kalkulyator", true],
     ["/mijozlar", "Mijozlar", true],
@@ -23,7 +27,6 @@ export function Layout() {
     ["/qurilish", "Qurilish", true],
     ["/telegram", "Telegram (namuna)", true],
     ["/jurnal", "Jurnal", role === "director"],
-    ["/admin", "Admin panel", role === "director"],
   ];
   return (
     <div className={s.shell}>

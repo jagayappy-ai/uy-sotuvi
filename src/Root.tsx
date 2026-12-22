@@ -15,6 +15,7 @@ import { LoginPage } from "./pages/LoginPage";
 import { NotFound } from "./pages/NotFound";
 import { AdminPage } from "./pages/AdminPage";
 import { TelegramPage } from "./pages/TelegramPage";
+import { IS_ADMIN_APP } from "./appMode";
 
 function RequireRole({ only }: { only?: Actor }) {
   const { role } = useApp();
@@ -29,6 +30,17 @@ export function Root() {
       <BrowserRouter>
         <Routes>
           <Route path="/kirish" element={<LoginPage />} />
+          {IS_ADMIN_APP ? (
+            <Route element={<RequireRole only="director" />}>
+              <Route element={<Layout />}>
+                <Route index element={<AdminPage />} />
+                <Route path="jurnal" element={<LogPage />} />
+                <Route path="mijozlar/:id" element={<ClientPage />} />
+                <Route path="*" element={<NotFound />} />
+              </Route>
+            </Route>
+          ) : (
+          <>
           <Route path="/x/:code" element={<BuyerPage />} />
           <Route element={<RequireRole />}>
             <Route element={<Layout />}>
@@ -42,12 +54,12 @@ export function Root() {
               <Route element={<RequireRole only="director" />}>
                 <Route path="direktor" element={<DirectorPage />} />
                 <Route path="jurnal" element={<LogPage />} />
-                <Route path="admin" element={<AdminPage />} />
-                <Route path="sozlamalar" element={<Navigate to="/admin" replace />} />
               </Route>
               <Route path="*" element={<NotFound />} />
             </Route>
           </Route>
+          </>
+          )}
         </Routes>
       </BrowserRouter>
     </AppProvider>
